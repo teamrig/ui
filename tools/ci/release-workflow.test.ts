@@ -176,10 +176,10 @@ describe('release-please-config.json', () => {
     assert.equal(stringField(config, 'signoff'), 'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>');
   });
 
-  it('reads the last release from teamrig-pane-v0.89.0, the tag the component had before the teamrig-ui rename (T2780)', () => {
-    // release-please finds the last release by the component's tag, and no teamrig-ui-v tag exists before the first
-    // release under the new name. Drop the key with that release: left in, every release after reads from this commit.
-    assert.equal(stringField(config, 'last-release-sha'), '30af766de1ddc56456264e0b5c9d6e6fc8ffe8c8');
+  it("reads the last release from the component's own teamrig-ui-v tag, with no last-release-sha pin left (T6588)", () => {
+    // The pin bridged the rename until teamrig-ui-v0.90.0 existed. The component's own tag bounds the notes since, so
+    // a pin left here would only name a commit older than the last release.
+    assert.equal(config['last-release-sha'], undefined);
   });
 
   it('starts from a commit of main, not from the whole history', () => {
