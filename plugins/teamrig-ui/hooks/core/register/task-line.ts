@@ -52,6 +52,7 @@ const TASK_FIELD_DEFAULTS: JsonRecord = {
   workClass: null,
   prepares: null,
   level: null,
+  designFile: null,
 };
 
 /**

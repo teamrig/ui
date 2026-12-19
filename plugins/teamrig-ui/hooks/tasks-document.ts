@@ -17,7 +17,7 @@ import { isRecord, type ReadDocument } from './read-document'
 // typecheck here until the list follows.
 export const STATUSES: Readonly<Record<TaskStatus, true>> = { open: true, 'in-progress': true, verifying: true, waiting: true, done: true, dropped: true }
 const VERDICTS: Readonly<Record<AnswerRow['verdict'], true>> = { approved: true, declined: true }
-const TYPES: Readonly<Record<NonNullable<TaskRow['type']>, true>> = { task: true, bug: true }
+const TYPES: Readonly<Record<NonNullable<TaskRow['type']>, true>> = { task: true, bug: true, design: true }
 
 function typeOf(type: string | null): TaskRow['type'] {
   return type !== null && isOneOf(TYPES, type) ? type : null

@@ -8,7 +8,7 @@
 // tasks (its `focus`) and how many hours teamrig keeps its turn log, the Log view's window.
 import type { TeamSettings } from '../types'
 import { configReader } from './config-read'
-import { DEFAULT_FOCUS, DEFAULT_REGISTER, TimeZone, type ConfigRead, type KitConfig } from './core/read/index'
+import { DEFAULT_PRIORITIES, DEFAULT_REGISTER, TimeZone, type ConfigRead, type KitConfig } from './core/read/index'
 import { slashed, type Files, type RegisterDirs } from './source'
 import type { TurnLogPlace } from './turn-log'
 
@@ -134,7 +134,7 @@ export function teamSettings(config: KitConfig | null, machineZone: string): Tea
     timeZone: TimeZone.resolve(config?.timeZone, machineZone).name,
     ownerSource: register.ownerSource,
     requireDecisionCard: register.requireDecisionCard,
-    focus: config?.focus ?? DEFAULT_FOCUS,
+    focus: config?.priorities ?? DEFAULT_PRIORITIES,
   }
 }
 

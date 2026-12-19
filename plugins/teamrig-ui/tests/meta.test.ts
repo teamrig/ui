@@ -223,7 +223,7 @@ describe('meta line', () => {
     expect(metaParts(task, treeWith(task), 'po').map(part => part.color)).toEqual([undefined, undefined, undefined, undefined, undefined, 'error'])
   })
 
-  test('a bug says so after its priority, a critical one critical bug; a task, or one no one typed, says nothing', async () => {
+  test('a bug or a design says so after its priority, a critical bug critical bug; a task, or one no one typed, says nothing', async () => {
     const bug = taskOf(createLine('T1', { owner: 'po', by: 'po', at: NOW - HOUR, source: 'po', taskKeys: { type: 'bug' } }))
     expect(textOf(bug, 'po')).toEqual(['p3', 'bug'])
     const critical = taskOf(createLine('T1', { owner: 'po', by: 'po', at: NOW - HOUR, source: 'po', due: '2026-10-15', taskKeys: { type: 'bug', critical: true } }))
@@ -233,6 +233,8 @@ describe('meta line', () => {
     expect(textOf(task, 'po')).toEqual(['p3'])
     const untyped = taskOf(createLine('T1', { owner: 'po', by: 'po', at: NOW - HOUR, source: 'po' }))
     expect([untyped.type, typeWords(untyped)]).toEqual([null, null])
+    const design = taskOf(createLine('T1', { owner: 'po', by: 'po', at: NOW - HOUR, source: 'po', taskKeys: { type: 'design' } }))
+    expect(textOf(design, 'po')).toEqual(['p3', 'design'])
   })
 
   test("a line from before item types reads its kind as teamrig does: critical a critical bug, problem a bug", async () => {

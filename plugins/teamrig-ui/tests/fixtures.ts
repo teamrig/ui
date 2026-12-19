@@ -1,6 +1,6 @@
 // Register lines shaped as teamrig writes them (events v2, inbox marks v1), and an in-memory `Files`.
 import { formatTasksWeek } from '../hooks/core/budget/task-week-summary'
-import { DEFAULT_FOCUS, DEFAULT_REGISTER, EVENT_VERSION, MARK_VERSION, TimeZone } from '../hooks/core/read/index'
+import { DEFAULT_PRIORITIES, DEFAULT_REGISTER, EVENT_VERSION, MARK_VERSION, TimeZone } from '../hooks/core/read/index'
 import { GOAL_RECORD_VERSION } from '../hooks/core/register/goals'
 import { lineHash } from '../hooks/line-hash'
 import { treeOf, type PlanTree } from '../hooks/plan-tree'
@@ -22,7 +22,7 @@ export const SNAPSHOT_SETTINGS: DrawnSettings = {
   notPickedUpAfterHours: NOT_PICKED_UP_HOURS,
   timeZone: TimeZone.UTC.name,
   ownerSource: DEFAULT_REGISTER.ownerSource,
-  focus: DEFAULT_FOCUS,
+  focus: DEFAULT_PRIORITIES,
 }
 /** What a team whose config sets none of the pane's settings reads with, on a machine whose zone is UTC. */
 export const TEAM_SETTINGS: TeamSettings = { ...SNAPSHOT_SETTINGS, requireDecisionCard: DEFAULT_REGISTER.requireDecisionCard }
@@ -103,7 +103,7 @@ export function treeAt(
   goals: FoldGoals = {},
   spend: StoredSpend = NO_SPEND,
 ): PlanTree {
-  return treeOf(withPlan({ tasks, now, notPickedUpAfterHours, timeZone, leads, focus: DEFAULT_FOCUS, ownerSource: DEFAULT_REGISTER.ownerSource, goals, spend }))
+  return treeOf(withPlan({ tasks, now, notPickedUpAfterHours, timeZone, leads, focus: DEFAULT_PRIORITIES, ownerSource: DEFAULT_REGISTER.ownerSource, goals, spend }))
 }
 
 /** The clock at `now` in `zone`, UTC unless given. */

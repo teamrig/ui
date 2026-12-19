@@ -227,6 +227,7 @@ describe('tasksOf', () => {
 
   test('reads a type it does not know as a task, and null as one', () => {
     expect(rowOf({ type: 'task' })?.type).toBe('task')
+    expect(rowOf({ type: 'design' })?.type).toBe('design')
     expect(rowOf({ type: 'epic' })?.type).toBeNull()
     expect(rowOf({ type: null })?.type).toBeNull()
   })

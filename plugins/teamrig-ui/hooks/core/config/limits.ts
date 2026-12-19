@@ -35,12 +35,14 @@ export const CONFIG_LIMITS = {
   criticalOwners: { maxItems: 32 },
   dedicatedOwners: { maxItems: 32 },
   ownMeetingTeams: { maxItems: 32 },
+  pluginDirs: { maxItems: 8, maxLength: 260 },
   maxVerifying: { min: 0, max: 100 },
   maxReparks: { min: 0, max: 20 },
   maxSelfMadePerDay: { min: 0, max: 200 },
   /** Its span (these days and today) stays inside compaction's RETAIN_DAYS, so every task moved in it is still read. */
   goalProgressDays: { min: 0, max: 7 },
   overSizeMultiple: { min: 0, max: 10 },
+  leftoverBranches: { min: 0, max: 10000 },
   stopgapFiles: { maxItems: 20, maxLength: 260 },
   persistentFailureHours: { min: 1, max: 720 },
   /** At least one slice open, so work can ship; past 5 a session spreads its work as thin as no cap would (T2215). */
@@ -70,8 +72,11 @@ export const CONFIG_LIMITS = {
   wakeBatchSeconds: { min: 0, max: 3600 },
   wakeMinGapMinutes: { min: 0, max: 1440 },
   wakeMaxGapMinutes: { min: 0, max: 1440 },
+  wakePileUpTasks: { min: 0, max: 50 },
+  wakePileUpHours: { min: 0, max: 168 },
   maxFailureChars: { min: 500, max: 50_000 },
   stepBackupDays: { min: 1, max: 365 },
+  stackCheckEveryDays: { min: 0, max: 366 },
   idleStopSeconds: { min: 0, max: 86_400 },
   githubRepos: { maxItems: 20, maxLength: 140 },
   /** Only the ids a detached team's waits named: a team rarely waits on more than a few of another team's tasks. */
@@ -139,6 +144,7 @@ export const CONFIG_LIMITS = {
   queueMaxHeavyParallel: { min: 1, max: 64 },
   queueMaxSmallParallel: { min: 1, max: 64 },
   queueHeavyIdleCpuPct: { min: 0, max: 100 },
+  queueAfterAlertMinutes: { min: 1, max: 10_080 },
   headroomSessionMb: { min: 100, max: 65_536 },
   headroomCommitMaxPct: { min: 50, max: 100 },
   headroomCloseIdleMinutes: { min: 15, max: 10_080 },
@@ -254,6 +260,18 @@ export const TERMINAL_HOST_LIMITS = {
   sha256Pattern: /^[0-9a-f]{64}$/,
   maxArgs: 32,
   argMaxLength: 1024,
+} as const;
+
+/** Bounds on `chat` (#2473): the caps, each kind's connectors, a team's alias, and each connector's senders. */
+export const CHAT_LIMITS = {
+  digestMinutes: { min: 1, max: 1440 },
+  perSenderPerHour: { min: 1, max: 600 },
+  treePerHour: { min: 1, max: 3600 },
+  connectorsPerKind: 8,
+  maxAliases: 64,
+  aliasPattern: /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,23}$/,
+  maxSenders: 8,
+  senderIdPattern: /^[A-Za-z0-9_@.:-]{1,64}$/,
 } as const;
 
 /** Bounds on the fields of one review gate entry (`pushGuard.reviewPaths`). */

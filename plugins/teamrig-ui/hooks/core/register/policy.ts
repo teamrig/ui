@@ -23,12 +23,14 @@ import { commitsNamed } from './head-sha.ts';
 import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID, FOLLOWUP_STATUSES, GITHUB_SOURCE, hasIssueOrReason, IMPORT_SOURCES, isImportSource, isIssueRef, isLocalRef, isTopPriority, ISSUE_LATER_REF_PREFIX, LOCAL_REF_PREFIX, priorityText, SESSION_NAME, WAIT_STATUSES, type ImportSource, type TaskStatus } from './model.ts';
 import { ITEM_TYPE_TRAITS, traitsOf } from './item-types.ts';
 import { waitsOnOwner } from './owner-waits.ts';
+import { waitedRaises, type WaitedRaise } from './waited-raise.ts';
 import { asksReview, missedTaskIds, reviewGap, reviewGapText, reviewProblem, reviewTexts, type ProblemReview } from './review.ts';
 import { loopFix, needPath, NO_TASKS_ELSEWHERE, pathText, type TasksElsewhere } from './tree.ts';
 import { dueStartHolds, dueVerifyHold, heldStart, startHolds, WATCH_USAGE } from './verify.ts';
 import { isPeerWait, isReady, sameWait, sameWaits, unfinishedAfter, waitContext, waitSpelling, type PersonWait, type PersonWaitKind, type WaitReason } from './waits.ts';
-import { waitedOnByOthers } from './waited-on.ts';
+import { budgetExemptTasks } from './waited-on.ts';
 import { wipHold } from './wip.ts';
+import { blockerIds, datedBlockers, latestBlocker, TOP_DUE_SLACK_MS } from './top-due.ts';
 import { MIGRATE_COMMAND } from '../permissions/service-commands.ts';
 import type { OwnerProofRecord } from '../owner-proof/record.ts';
 import type { ProofState } from '../owner-proof/state.ts';
@@ -85,7 +87,7 @@ export interface AddInput {
   readonly type?: ItemType;
   /** Whether it sits in a critical area (`--critical`), which only a type with a review takes. */
   readonly critical?: boolean;
-  /** Its work class (`--class`), one of `focus.classes`; absent: not set, read as `focus.defaultClass` (T2076). */
+  /** Its work class (`--class`), one of `priorities.classes`; absent: not set, read as `priorities.defaultClass` (T2076). */
   readonly workClass?: string;
   /** Its level (`--level`, T5201): `feature` groups the tasks it is planned after; absent: a plain task. */
   readonly level?: TaskLevel;
@@ -104,10 +106,31 @@ export interface ImportInput {
   readonly priority: number;
   /** When it is due, `YYYY-MM-DD HH:MM` UTC: a pull request's answer target; absent for an issue, which has none. */
   readonly due?: string;
+  /**
+   * A note written with the new task (Register.importAdd): the earlier task that held the same issue until the
+   * register archived it (sync/plan.ts); absent for none.
+   */
+  readonly note?: string;
+  /**
+   * True for an outside contributor's pull request (sync/pull-news.ts, T7170): the task is written exempted by its
+   * source, so no budget hold keeps its work waiting (waited-on.ts budgetExemptTasks). Absent: not exempted.
+   */
+  readonly exempt?: true;
+  /** `design` for an issue carrying the design label (sync/map.ts): the task is a design task. Absent: no type. */
+  readonly type?: 'design';
 }
 
-/** The fields the import keeps in step with the issue; the rest of a task is the team's. */
-export type ImportChanges = Partial<Pick<TaskFields, 'title' | 'description' | 'priority'>>;
+/** A new imported task's fields, and the note it is written with, null for none. */
+export interface ImportAdd {
+  readonly fields: TaskFields;
+  readonly note: string | null;
+}
+
+/**
+ * The fields the import keeps in step with the issue; the rest of a task is the team's. The type only ever goes from
+ * none to `design`, as the issue's design label marks it: the import never unmarks a task nor overrides a team's type.
+ */
+export type ImportChanges = Partial<Pick<TaskFields, 'title' | 'description' | 'priority'>> & { readonly type?: 'design' };
 
 export interface StatusInput {
   readonly status: TaskStatus;
@@ -246,6 +269,32 @@ function blockerProblem(task: Task | null, fields: Pick<TaskFields, 'priority' |
       ? task.waits.find((wait): wait is Extract<WaitReason, { readonly kind: 'task' }> => wait.kind === 'task' && !isBlockerTask(wait.id, tasks))
       : undefined;
   return waited === undefined ? undefined : blockerWaitText(id, waited.id);
+}
+
+/**
+ * Why a top task's (p1 or above, still active) new due needs `--why` (T6721): it lands more than a day after the
+ * latest due of a task it rests on, or, resting on none with a date, more than a day after its own old due. A
+ * fallback date is only for when no fix date exists; the date a blocker allows comes first. Undefined when it may go.
+ */
+function laterDueProblem(task: Task, merged: Pick<TaskFields, 'due' | 'priority' | 'after'>, tasks: ReadonlyMap<string, Task>): string | undefined {
+  if (merged.due === null || merged.due === task.due || !isTopPriority(merged.priority) || !ACTIVE_STATUSES.includes(task.status)) {
+    return undefined;
+  }
+  const next = parseUtcDeadline(merged.due)?.getTime();
+  if (next === undefined) {
+    return undefined;
+  }
+  const level = priorityText(merged.priority);
+  const latest = latestBlocker(datedBlockers(blockerIds(task, merged.after), (id) => tasks.get(id)));
+  if (latest !== undefined) {
+    return next <= latest.at + TOP_DUE_SLACK_MS
+      ? undefined
+      : `${task.id} is ${level} and rests on ${latest.id}, due ${latest.due} UTC: date it at most a day after that, or give --why "<what holds it later: the owner's time, a freeze window>"`;
+  }
+  const previous = task.due === null ? undefined : parseUtcDeadline(task.due)?.getTime();
+  return previous === undefined || next <= previous + TOP_DUE_SLACK_MS
+    ? undefined
+    : `${task.id} is ${level}: a due more than a day later than ${task.due} UTC needs --why "<what holds it later>"; a fallback date is only for when no fix date exists, so if it waits on a task, --after T<id> dates it from that task's due`;
 }
 
 /** The refusal of an `add` with no description while `register.requireDescription` is on. */
@@ -454,6 +503,8 @@ export class RegisterPolicy {
       // A lead marks what a task prepares with `update` once it exists, where the policy knows who marks it.
       prepares: null,
       level: input.level ?? null,
+      // Its owner names a design file with `update` once the task is a design, which a new one need not be yet.
+      designFile: null,
     };
     if (fields.description === null && this.config.register.requireDescription) {
       return refuse(DESCRIPTION_NEEDED);
@@ -508,6 +559,20 @@ export class RegisterPolicy {
     return this.create(asked, state, (source) => this.teamSourceProblem(source), NO_TASKS_ELSEWHERE, new Set(task.goals));
   }
 
+  /**
+   * The tasks a waiting status raises (waited-raise.ts): another session's task it waits on rises to its priority, and
+   * a review or approval ask (a task of one who answers its owner's approvals, `waitAnswerersOf`) to p1 at least, so
+   * it wakes its owner. None with `register.raiseWaitedOn` off, or for any status but waiting: a verifying task's
+   * proof wait is a run, not an ask.
+   */
+  waitedRaises(task: Task, change: StatusChange, state: RegisterState): WaitedRaise[] {
+    if (!this.config.register.raiseWaitedOn || change.status !== 'waiting') {
+      return [];
+    }
+    const reviewers = waitAnswerersOf(this.tree, approvalRolesOf(this.config), task.owner).approval;
+    return waitedRaises({ id: task.id, owner: task.owner, priority: task.priority, reviewers }, change.waits ?? [], state.tasks);
+  }
+
   setStatus(task: Task, caller: string, input: StatusInput, context: StatusContext): Verdict<StatusChange> {
     if (caller !== task.owner) {
       return refuse(ownerOnly(task));
@@ -534,11 +599,11 @@ export class RegisterPolicy {
       return refuse(dueVerifyHold(task, dueVerify));
     }
     // Ranked work goes first and work in progress stays few (T2076); `warn` lets the start through and the CLI warns.
-    const { focus } = this.config;
+    const { priorities } = this.config;
     const moves = waitContext(context.state.tasks, context.now, context.zone, context.elsewhere);
-    const waitedOn = waitedOnByOthers(context.state.tasks, context.elsewhere);
-    const wip = wipHold({ ...input, task, goals: context.goals, waitedOn }, context.state.tasks.values(), moves, focus, register.ownerSource);
-    if (wip !== undefined && focus.wip.mode === 'refuse') {
+    const budgetExempt = budgetExemptTasks(context.state.tasks, context.elsewhere);
+    const wip = wipHold({ ...input, task, goals: context.goals, budgetExempt }, context.state.tasks.values(), moves, priorities, register.ownerSource);
+    if (wip !== undefined && priorities.startHold.mode === 'refuse') {
       return refuse(wip);
     }
     // A blocker is fixed before anything else its owner starts (T4329): no mode and no --one-commit way past.
@@ -1425,8 +1490,13 @@ export class RegisterPolicy {
     state: RegisterState,
     elsewhere: TasksElsewhere = NO_TASKS_ELSEWHERE,
     goalTags: ReadonlySet<string> = NO_GOAL_TAGS,
+    reason?: string,
   ): Verdict<UpdateChange> {
     const changes = clearNoGoal(task, clearCritical(task, trimDescription(asked)));
+    const why = blankToNull(reason);
+    if (why !== null && changes.due === undefined) {
+      return refuse('--why gives the reason a due date goes later: it goes only with --due');
+    }
     const names = Object.keys(changes).filter((name): name is TaskFieldName => name in changes);
     const text = blankToNull(note);
     if (names.length === 0) {
@@ -1440,7 +1510,7 @@ export class RegisterPolicy {
     const pinned = changes.pin === undefined ? undefined : this.pinProblem(task.id, changes.owner ?? task.owner, caller, changes.pin);
     const prepared = changes.prepares === undefined ? undefined : this.prepProblem(task.id, changes.owner ?? task.owner, caller, changes.prepares, goalTags);
     const exempted = changes.exempt === undefined ? undefined : this.exemptProblem(task.id, changes.owner ?? task.owner, caller, changes.exempt);
-    const marked = pinned ?? prepared ?? exempted;
+    const marked = pinned ?? prepared ?? exempted ?? designTypeProblem(task, changes) ?? designFileProblem(task, changes);
     if (marked !== undefined) {
       return refuse(marked);
     }
@@ -1450,11 +1520,11 @@ export class RegisterPolicy {
         return refuse(problem);
       }
     }
-    return this.fieldChange(task, changes, text, state, elsewhere, goalTags);
+    return this.fieldChange(task, changes, text, state, elsewhere, goalTags, why);
   }
 
   /** The field rules every update passes, once who may make it is settled. */
-  private fieldChange(task: Task, asked: Partial<TaskFields>, text: string | null, state: RegisterState, elsewhere: TasksElsewhere, goalTags: ReadonlySet<string>): Verdict<UpdateChange> {
+  private fieldChange(task: Task, asked: Partial<TaskFields>, text: string | null, state: RegisterState, elsewhere: TasksElsewhere, goalTags: ReadonlySet<string>, why: string | null): Verdict<UpdateChange> {
     const changes = asked.workClass === undefined ? asked : { ...asked, workClass: this.classSpelling(asked.workClass) };
     if (changes.description === null && this.config.register.requireDescription) {
       return refuse(`${task.id} keeps a description while register.requireDescription is on: give a new one instead of none`);
@@ -1466,8 +1536,10 @@ export class RegisterPolicy {
     const goals = changes.goals === undefined ? undefined : this.goalProblem(changes.goals, goalTags);
     // Only a change to what a blocker rests on is judged, so a blocker added before these rules still takes other edits.
     const blocker = changes.priority === undefined && changes.after === undefined && changes.description === undefined ? undefined : blockerProblem(task, merged, treeTasks(state, elsewhere));
-    const problem = after ?? this.checkFields(merged, sourceRule, task) ?? blocker ?? goals ?? this.checkText('note', text);
-    return problem === undefined ? ok({ changes, note: text }) : refuse(problem);
+    const dated = changes.due === undefined || why !== null ? undefined : laterDueProblem(task, merged, treeTasks(state, elsewhere));
+    const recorded = why === null ? text : [text, `Later because: ${why}`].filter((part) => part !== null).join(' ');
+    const problem = after ?? this.checkFields(merged, sourceRule, task) ?? blocker ?? dated ?? goals ?? this.checkText('note', recorded);
+    return problem === undefined ? ok({ changes, note: recorded }) : refuse(problem);
   }
 
   /**
@@ -1485,19 +1557,19 @@ export class RegisterPolicy {
   /** `triage` for the lead of a team above, whom the tree vetted and no roster here holds, so only the field rules judge it. */
   triageFrom(task: Task, asked: TriageChanges, state: RegisterState, elsewhere: TasksElsewhere = NO_TASKS_ELSEWHERE, goalTags: ReadonlySet<string> = NO_GOAL_TAGS): Verdict<UpdateChange> {
     // A row adds to the task's tags and keeps the rest, which a person did not name and which may predate the records.
-    return this.fieldChange(task, clearNoGoal(task, asked), null, state, elsewhere, new Set([...goalTags, ...task.goals]));
+    return this.fieldChange(task, clearNoGoal(task, asked), null, state, elsewhere, new Set([...goalTags, ...task.goals]), null);
   }
 
   /**
-   * The spelling `focus.classes` gives `workClass` when it names one in another case, so `--class maintenance` is stored
+   * The spelling `priorities.classes` gives `workClass` when it names one in another case, so `--class maintenance` is stored
    * as `Maintenance` instead of costing a retry (teamrig/teamrig#845); else `workClass` as given, for checkFields to judge.
    */
   private classSpelling(workClass: string | null): string | null {
-    if (workClass === null || this.config.focus.classes.includes(workClass)) {
+    if (workClass === null || this.config.priorities.classes.includes(workClass)) {
       return workClass;
     }
     const lower = workClass.toLowerCase();
-    return this.config.focus.classes.find((name) => name.toLowerCase() === lower) ?? workClass;
+    return this.config.priorities.classes.find((name) => name.toLowerCase() === lower) ?? workClass;
   }
 
   /** Why `goals` cannot be named under `register.goals` checked or required: one is no tag of `goalTags`. */
@@ -1598,24 +1670,26 @@ export class RegisterPolicy {
    * never writes a `gh:` task). The import keys its tasks on their ref, so a second one for the same issue is
    * refused, and so is one for an issue a team task already links to in its ref (an issue the team opened for
    * its own task, issue migrate): that task tracks it. Two issues may share a title, so the duplicate-title rule
-   * does not apply.
+   * does not apply. A note it comes with is judged as any note is.
    */
-  importAdd(source: ImportSource, input: ImportInput, state: RegisterState): Verdict<TaskFields> {
+  importAdd(source: ImportSource, input: ImportInput, state: RegisterState): Verdict<ImportAdd> {
     const prefix = IMPORT_SOURCES[source];
     if (!input.ref.startsWith(prefix)) {
       return refuse(`ref ${input.ref} is not a ${source} ref: it starts with ${prefix}`);
     }
-    const fields: TaskFields = { ...input, source, due: input.due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null };
+    const { note, due, exempt, type, ...given } = input;
+    const fields: TaskFields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: type ?? null, critical: false, pin: null, exempt: exempt === true ? source : null, workClass: null, prepares: null, level: null, designFile: null };
     const holder = [...state.tasks.values()].find((task) => task.ref === input.ref);
     if (holder !== undefined) {
       return refuse(`${holder.id} already has ref ${input.ref}`);
     }
-    const problem = this.checkFields(fields, importSource(source));
-    return problem === undefined ? ok(fields) : refuse(problem);
+    const problem = this.checkFields(fields, importSource(source)) ?? (note === undefined ? undefined : this.checkText('note', note));
+    return problem === undefined ? ok({ fields, note: note ?? null }) : refuse(problem);
   }
 
   /**
-   * A title, description or priority the tracker changed, on the import's own task only. A field the task already has
+   * A title, description or priority the tracker changed, on the import's own task only, and the design type a design
+   * label gives a task of no type (a type the team set stands). A field the task already has
    * is left out, judged under the lock, so a sync that raced another changes nothing twice. A task whose line left
    * its description out is judged by its mark (description-cut.ts), or every sync would write the body again.
    */
@@ -1628,6 +1702,7 @@ export class RegisterPolicy {
       ...(changes.title !== undefined && changes.title !== task.title ? { title: changes.title } : {}),
       ...(changes.description !== undefined && !holdsDescription(task, changes.description) ? { description: changes.description } : {}),
       ...(changes.priority !== undefined && changes.priority !== task.priority ? { priority: changes.priority } : {}),
+      ...(changes.type !== undefined && task.type === null ? { type: changes.type } : {}),
     };
     if (Object.keys(changed).length === 0) {
       return refuse('nothing to change');
@@ -1678,11 +1753,11 @@ export class RegisterPolicy {
   /**
    * `kept`: the owner and work class an update leaves as they were. An owner stands even once it is no session of the
    * team any more (a retired hire, a session that left at a split), as a task keeps its source, and a class even once
-   * the team renamed it out of `focus.classes`; only a value a write sets is held to the roster or the classes (T1830,
+   * the team renamed it out of `priorities.classes`; only a value a write sets is held to the roster or the classes (T1830,
    * T2076).
    */
   private checkFields(fields: TaskFields, sourceRule: SourceRule, kept: Partial<Pick<TaskFields, 'owner' | 'workClass'>> = {}): string | undefined {
-    const { register, sessions, focus } = this.config;
+    const { register, sessions, priorities } = this.config;
     if (fields.title === '') {
       return 'the title is empty';
     }
@@ -1692,8 +1767,8 @@ export class RegisterPolicy {
     if (fields.owner !== kept.owner && !sessions.includes(fields.owner)) {
       return `owner ${fields.owner} is not a session on this team`;
     }
-    if (fields.workClass !== null && fields.workClass !== kept.workClass && !focus.classes.includes(fields.workClass)) {
-      return `class ${fields.workClass} is not one of focus.classes (${focus.classes.join(', ')})`;
+    if (fields.workClass !== null && fields.workClass !== kept.workClass && !priorities.classes.includes(fields.workClass)) {
+      return `class ${fields.workClass} is not one of priorities.classes (${priorities.classes.join(', ')})`;
     }
     if (fields.critical && !traitsOf(fields).review) {
       return `critical marks only a ${reviewedTypes()}: give --type ${reviewedTypes()} too`;
@@ -1746,8 +1821,8 @@ export class RegisterPolicy {
 const OWN_LIMITS: readonly string[] = ['title', 'description'];
 
 function pickFields(task: Task): TaskFields {
-  const { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level } = task;
-  return { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level };
+  const { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level, designFile } = task;
+  return { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level, designFile };
 }
 
 /** An update naming goals for a task said to serve none also clears that mark, which a task with goals cannot hold. */
@@ -1761,6 +1836,31 @@ function reviewedTypes(): string {
 }
 
 /** An update moving a critical item to a type without a review also clears its critical mark, which that type cannot hold. */
+/**
+ * Why a design task may not leave its type: it waits on an approval, or one was already given. The design type is what
+ * asks the security reviewer's approval (ITEM_TYPE_TRAITS securityApproval), so a type change then would drop that
+ * review from a design under way or already approved; before any approval was asked, a mistyped task is fixed freely.
+ */
+function designTypeProblem(task: Task, changes: Partial<TaskFields>): string | undefined {
+  if (task.type !== 'design' || changes.type === undefined || changes.type === 'design') {
+    return undefined;
+  }
+  const approving = task.waits.some((reason) => reason.kind === 'approval') || task.approvals.decided !== null;
+  return approving ? `${task.id} is a design task with an approval asked or given: its type stays design, so its security review stands` : undefined;
+}
+
+/**
+ * Why an update may not name a design file (T7206), or undefined when it may: the file holds a design task's text, so
+ * a task that is no design, after this update, has none to name. Clearing it (`none`) always passes. Who names it is
+ * the task's owner alone, as the field is no LEAD_FIELDS one.
+ */
+function designFileProblem(task: Task, changes: Partial<TaskFields>): string | undefined {
+  if (changes.designFile === undefined || changes.designFile === null || (changes.type ?? task.type) === 'design') {
+    return undefined;
+  }
+  return `${task.id} is no design task: --design-file names a design's text, so mark it --type design first (the same update may)`;
+}
+
 function clearCritical(task: Task, changes: Partial<TaskFields>): Partial<TaskFields> {
   return changes.type !== undefined && changes.critical === undefined && task.critical && !traitsOf({ type: changes.type }).review ? { ...changes, critical: false } : changes;
 }

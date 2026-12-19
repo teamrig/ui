@@ -5,7 +5,9 @@ import type { TaskStatus } from '../register/model.ts';
 import type { ItemType } from '../register/events.ts';
 import type { CoreRuleKey } from '../rules/keys.ts';
 import type { AdmissionMode } from '../delivery/admission.ts';
+import type { StepKind } from '../delivery/process-request.ts';
 import type { NeedKind } from '../tabs/need-kind.ts';
+import type { NoticeKind } from '../chat/kind.ts';
 import type { ServiceCommand } from '../permissions/service-commands.ts';
 import type { ChangeSourceId } from '../changes/ids.ts';
 import type { ImportScope } from '../sync/scope.ts';
@@ -14,7 +16,7 @@ import type { OwnerProofAdapterId } from '../owner-proof/port.ts';
 import type { PinnedKey } from '../owner-proof/pin.ts';
 
 /** The config format this code reads and writes. Older files are migrated in memory on load. */
-export const CONFIG_VERSION = 10;
+export const CONFIG_VERSION = 11;
 
 export interface RolesConfig {
   /** Owns priorities, team rules and the owner's decision queue; may re-prioritize and reassign tasks; hands the work itself to others (`leadBoundary`). */
@@ -61,6 +63,8 @@ export interface RegisterCheckConfig {
   readonly blockerOpenAfterHours: number;
   /** A session's in-progress task outranked this long by its own open task, on band and score, is a PRIORITY-SKIP. */
   readonly prioritySkipAfterHours: number;
+  /** A draft case record its owning session has not confirmed this long after it was written is CASE-UNCONFIRMED (#2931). */
+  readonly caseDraftAfterHours: number;
   /**
    * A session that added more tasks for itself (created by it, asked by no one else) in the last 24 h than this is a
    * SELF-MADE; 0 turns the flag off.
@@ -76,6 +80,11 @@ export interface RegisterCheckConfig {
    * OVER-SIZE; 0 turns the flag off.
    */
   readonly overSizeMultiple: number;
+  /**
+   * More than this many branches, local and on origin as last fetched, of a repository in delivery.repos look landed
+   * on its base (no commit off it, or each commit's subject on it) is BRANCH-LEFTOVER; 0 turns the flag off (T6932).
+   */
+  readonly leftoverBranches: number;
   readonly weekLengthDays: number;
   /**
    * The files `check` scans for `stopgap T<id>` tags besides every skill: paths relative to the team's project
@@ -99,6 +108,12 @@ export interface RegisterConfig {
   readonly secretPatterns: readonly string[];
   /** Whether `add` needs `--description`, what the task is and why in plain words, and `update` refuses to clear one. */
   readonly requireDescription: boolean;
+  /**
+   * Whether a task another session's waiting task names (a `task` wait) rises to the waiter's priority, and a review
+   * or approval ask to p1 at least, in the write that sets the wait (register/waited-raise.ts), so a review holding a
+   * merge wakes.
+   */
+  readonly raiseWaitedOn: boolean;
   /**
    * The score, from 0 to 1, at which an active task counts as like a new one: `add` names the tasks at or above it
    * (the cosine of their TF-IDF word vectors, src/issues/similar.ts), so a duplicate is seen before it is worked on.
@@ -622,6 +637,14 @@ export function isCommitGate(value: unknown): value is CommitGate {
   return COMMIT_GATES.some((gate) => gate === value);
 }
 
+export const CO_AUTHOR_CHOICES = ['keep', 'drop'] as const;
+/** Whether a session's commits keep the host's own credit line (its Co-Authored-By) or drop it. */
+export type CoAuthorChoice = (typeof CO_AUTHOR_CHOICES)[number];
+
+export function isCoAuthorChoice(value: unknown): value is CoAuthorChoice {
+  return CO_AUTHOR_CHOICES.some((choice) => choice === value);
+}
+
 /** How long a message between sessions may be, and when a send to an idle session is held as a cold wake. */
 export interface MessagesConfig {
   /** The longest message one session may send another. */
@@ -718,6 +741,42 @@ export interface NeedsYouConfig {
 }
 
 /**
+ * Who a chat connector takes word from (#2473): the app's own user id, as text, and what that user is to the team.
+ * Written in the connector's section as `senders`, core's key there, not the connector's (read by `parseChat` and
+ * `checkChatSenders` in src/config/parse.ts). Slice 1 takes the owner alone; the load refuses a `contact` until its own
+ * review (C5).
+ */
+export interface ChatSender {
+  readonly id: string;
+  readonly role: 'owner';
+}
+
+/** The rule 7 numbers (#2473): how notices fold and how many go out in an hour. */
+export interface ChatCapsConfig {
+  /** A sender's notices that are not urgent fold into one digest at most this often. */
+  readonly digestMinutes: number;
+  /** The messages one sender (a lead, or the host's alert jobs) sends in an hour; past it, notices are held and counted. */
+  readonly perSenderPerHour: number;
+  /** The messages every sender of the tree sends together in an hour. */
+  readonly treePerHour: number;
+}
+
+/**
+ * The team's chat notices (#2473 slice 1, src/chat/): which chat connector gets each kind, the caps and the team's
+ * short name. Owner-gated whole (C1): a session that could map a kind could send the team's data out.
+ */
+export interface ChatConfig {
+  /**
+   * Each notice kind to the chat connector ids it goes to. A kind left out goes to no connector, unless exactly one
+   * chat connector is configured and the map is empty: then every kind goes to it.
+   */
+  readonly notices: Readonly<Partial<Record<NoticeKind, readonly string[]>>>;
+  readonly caps: ChatCapsConfig;
+  /** A team's short name in the chat, by team id; a team left out shows its id. */
+  readonly aliases: Readonly<Record<string, string>>;
+}
+
+/**
  * What a booked meeting (`meeting schedule`) tells the person, and when (src/meeting/notify.ts, T2405): a notice
  * some minutes before its slot, one at the slot, and an alert once it is some minutes past its slot with no start.
  * Each notice goes out once, by whichever tab of the team looks first, on each channel left on.
@@ -787,6 +846,17 @@ export interface WakeConfig {
   /** The gap once five tasks or more are due, stepped evenly from `minGapMinutes`; read as that when it is less. */
   readonly maxGapMinutes: number;
   /**
+   * How many tasks below `priority` the session can start and has not seen yet wake it all the same, once (T6895):
+   * a pile of p2 work never waits for the day start. 0: no count wakes it. Never while its budget holds it or in
+   * quiet hours.
+   */
+  readonly pileUpTasks: number;
+  /**
+   * How long, in hours, the oldest such task may wait unseen before it wakes the session, once, however few there
+   * are (T6895). 0: no age wakes it. Never while its budget holds it or in quiet hours.
+   */
+  readonly pileUpHours: number;
+  /**
    * The day's start (`HH:MM` UTC, outside the budget's quiet hours): from then each session with work it can start,
    * of any priority, that has had no turn since gets one wake that day, and a burst wakes its sessions the same way
    * once it starts. Unset: no day-start wake, and a burst wakes no one. The root lead's `teamrig schedule set` overrides
@@ -810,6 +880,12 @@ export interface TestsConfig {
 export interface StepsConfig {
   /** Days a step's backup is kept before the lead's `teamrig start` removes it. */
   readonly backupDays: number;
+}
+
+/** The security reviewer's recurring check of the team's tech stack for known holes (`teamrig stack-check`). */
+export interface StackCheckConfig {
+  /** Days between two runs before `teamrig check` flags the next one due; 0 never flags it. */
+  readonly everyDays: number;
 }
 
 /** The kinds of issue a task's issue is typed as (T3406): a design issue, a goal (a task planned after its parts), a bug, else a task. */
@@ -972,6 +1048,12 @@ export interface CommitsConfig {
    * Made-with one (core/stamp.ts). On by default; false leaves the message as written.
    */
   readonly stamp: boolean;
+  /**
+   * `drop` launches each session with an empty commit attribution, so the host adds no credit line of its own
+   * (its Co-Authored-By); the Made-with and Made-by trailers stay, as the commit-msg hook adds them.
+   * `keep`, the default, leaves the host's line as it is.
+   */
+  readonly coAuthor: CoAuthorChoice;
 }
 
 export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
@@ -1257,7 +1339,8 @@ export interface QueueConfig {
   readonly heavyReserveMb: number;
   /**
    * How the host lock's line is ordered: `pipeline` lets the most urgent step in first (a step of the task the lead put
-   * at the front with `teamrig pipeline front`, then a p0 step at once, then by class turn, priority raised by
+   * at the front with `teamrig pipeline front`, then a p0 step at once, then a step of the team's rush goal until the
+   * rush ends, then by class turn, priority raised by
    * agingMinutes waited, and arrival), with at most perSessionRunning steps of one session running and maxHeavyParallel
    * heavy steps sharing the host at once, small steps in a line of their own with at most maxSmallParallel of them at
    * once, and is the default; `serial` keeps one line in arrival order with no cap and one heavy step at a time, for a
@@ -1299,6 +1382,22 @@ export interface QueueConfig {
    * other until their time limits fire; a heavy step alone on the host never waits on CPU; 0 reads no CPU.
    */
   readonly heavyIdleCpuPct: number;
+  /**
+   * The kinds of queued step (`teamrig queue --kind`) whose runner starts a worker per core, such as a test suite or a
+   * push or merge running the local gate: in `pipeline` admission a heavy step of one of them waits while another
+   * shares the host, whatever the idle CPU, since each would get half the cores its per-test time limits assume;
+   * empty turns the check off.
+   */
+  readonly allCoreKinds: readonly StepKind[];
+  /**
+   * A merge or ship step waits, before it joins the line, until the tasks its own task is planned after (`teamrig update
+   * --after`) have landed: verifying, done, or merged since their status last changed. It holds no place in line, no
+   * memory and no ship slot meanwhile. `teamrig queue --after` names the tasks for any step and `--after none` follows
+   * none; false follows only those `--after` names.
+   */
+  readonly waitOnAfter: boolean;
+  /** A step waiting on the tasks it follows alerts the lead once after this many minutes, and waits on: it is never refused for time. */
+  readonly afterAlertMinutes: number;
 }
 
 /** How a delivery step waits. */
@@ -1565,6 +1664,12 @@ export interface RefreshConfig {
    * window let a tab that never reached it never refresh. Absolute, since a hook cannot see the window size.
    */
   readonly contextTokens: number;
+  /**
+   * A session's own refresh limit by its id, in place of `contextTokens` (#1543): a higher one for the lead, say, or for
+   * a session on a 1M window. It is capped at 80% of the context window the plugin's mod last reported for the session's
+   * tab, one not reported counting as 200k, so it stays under where that window compacts (src/refresh/window.ts).
+   */
+  readonly sessionContextTokens: Readonly<Record<string, number>>;
   /**
    * Also refresh once this many tasks were finished since the context was last fresh (a /clear, a new
    * process or a compaction), when the context is at least `everyTasksMinTokens`; 0 turns it off.
@@ -1872,7 +1977,7 @@ export interface StatusLineConfig {
   readonly pace: boolean;
 }
 
-/** What the WIP rule does to a start it holds (`focus.wip.mode`): refuse it, let it through with a warning, or nothing. */
+/** What the WIP rule does to a start it holds (`priorities.startHold.mode`): refuse it, let it through with a warning, or nothing. */
 export const WIP_MODES = ['refuse', 'warn', 'off'] as const;
 export type WipMode = (typeof WIP_MODES)[number];
 
@@ -1881,7 +1986,7 @@ export function isWipMode(value: unknown): value is WipMode {
 }
 
 /**
- * When the WIP rule holds a class past its share of the week (`focus.allocationPolicy`, #2769): `work-conserving`
+ * When the WIP rule holds a class past its share of the week (`priorities.allocationPolicy`, #2769): `work-conserving`
  * only while its owner has work of a class under its share that can move, so a session never idles on a plan for the
  * week; `fixed` until the week resets, whatever else its owner can do.
  */
@@ -1896,7 +2001,7 @@ export function isAllocationPolicy(value: unknown): value is AllocationPolicy {
  * The WSJF score's parts (T2076): score = cost of delay / size, where cost of delay = value + urgency + unblocks +
  * owner order, and size is in percent of the week.
  */
-export interface FocusScoreConfig {
+export interface PrioritiesScoreConfig {
   /** The value of a Roadmap task whose best goal rank is 1, 2 and so on; a rank past the list takes the last. */
   readonly rankValues: readonly number[];
   /** The value of a Roadmap task that serves no ranked goal. */
@@ -1925,7 +2030,7 @@ export interface FocusScoreConfig {
 }
 
 /** Which tasks go ahead of every score (band 0), beside a p0, which always does. */
-export interface FocusExpediteConfig {
+export interface PrioritiesExpediteConfig {
   /** A Maintenance task marked critical. */
   readonly critical: boolean;
   /** An owner-sourced p1 task. */
@@ -1933,7 +2038,7 @@ export interface FocusExpediteConfig {
 }
 
 /** The WIP rule: an Improvements start held while its owner has a Roadmap task that can move, and an in-progress cap. */
-export interface FocusWipConfig {
+export interface StartHoldConfig {
   readonly mode: WipMode;
   /** The in-progress tasks a session may hold before a further start is held. */
   readonly maxInProgress: number;
@@ -1943,7 +2048,7 @@ export interface FocusWipConfig {
  * Goal-first ranking (T2076): the work classes a task is filed under, how its WSJF score is made, the WIP rule, and
  * the spend each class is planned to take. Every number is a default a team overrides.
  */
-export interface FocusConfig {
+export interface PrioritiesConfig {
   /** The classes `--class` takes, each spelled as WORK_CLASS_NAME. */
   readonly classes: readonly string[];
   /** The class ranked by its goals' rank, which the WIP rule protects. */
@@ -1967,9 +2072,9 @@ export interface FocusConfig {
    * attention. Each lead's rules print its own team's value, so a tree keeps one value.
    */
   readonly maxOwnerDecisions: number;
-  readonly score: FocusScoreConfig;
-  readonly expedite: FocusExpediteConfig;
-  readonly wip: FocusWipConfig;
+  readonly score: PrioritiesScoreConfig;
+  readonly expedite: PrioritiesExpediteConfig;
+  readonly startHold: StartHoldConfig;
   /** The percent of the whole week each class is planned to take, by class; the shares sum to 100. */
   readonly allocation: Readonly<Record<string, number>>;
   /** When a class past its share has its starts held: while its owner has other work that can move, or all week. */
@@ -2126,6 +2231,15 @@ export interface KitConfig {
   /** Decision areas only the human owner can approve; silence never counts as consent for them. */
   readonly ownerGates: readonly string[];
   /**
+   * Plugin folders each session's host loads (its launcher's plugin flag), absolute paths: a teamrig, or a plugin beside
+   * it, that runs from a copy the host has not installed, such as one bundled with another app or a checkout no
+   * session works in. Their hooks, guards among them, run in every session, so never a folder a session can write (the
+   * install guard refuses a session's write in one, and a shell line naming one). Read from the team's config, never
+   * the environment, so nothing a session's caller sets chooses the hooks every session runs; owner-gated (the config
+   * guard refuses a session's edit). Empty, the installed plugins only.
+   */
+  readonly pluginDirs: readonly string[];
+  /**
    * The owner gates whose cards reach the owner only with the security reviewer's verdict on the card (T2761), each
    * spelt as ownerGates spells it.
    */
@@ -2161,6 +2275,7 @@ export interface KitConfig {
   readonly wake: WakeConfig;
   readonly tests: TestsConfig;
   readonly steps: StepsConfig;
+  readonly stackCheck: StackCheckConfig;
   readonly github: GithubConfig;
   readonly sync: SyncConfig;
   /** Each service role by name: the teamrig commands it holds and the sessions that hold it (T2984). */
@@ -2173,6 +2288,7 @@ export interface KitConfig {
   readonly connectors: Readonly<Record<string, JsonRecord>>;
   /** The outside terminal hosts the owner pinned, by name. */
   readonly terminalHosts: Readonly<Record<string, TerminalHostPin>>;
+  readonly chat: ChatConfig;
   readonly alerts: AlertsConfig;
   readonly decisions: DecisionsConfig;
   /**
@@ -2217,7 +2333,7 @@ export interface KitConfig {
   /** What `teamrig statusline` shows. */
   readonly statusLine: StatusLineConfig;
   /** Goal-first ranking: work classes, the WSJF score, the WIP rule and the class allocation (T2076). */
-  readonly focus: FocusConfig;
+  readonly priorities: PrioritiesConfig;
   /** Each session's Claude Code model and effort, by id; the lead's unset keys take its host's lead default. */
   readonly launch: Readonly<Record<string, LaunchConfig>>;
   readonly paths: PathsConfig;
