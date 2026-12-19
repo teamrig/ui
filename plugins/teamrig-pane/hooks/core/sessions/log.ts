@@ -40,7 +40,10 @@ export interface CloseRecord {
    * room on the host, which starts home, never having run, and opens as a new hire does.
    */
   readonly hostSession?: string;
-  /** How long its transcript had been quiet, in whole minutes; 0 in a home close. */
+  /**
+   * How long the session had been quiet, in whole minutes, from the latest of its last turn, its tab's start and its
+   * last reopen (T6922); 0 in a home close.
+   */
   readonly idleMinutes: number;
   /** What its Claude Code's process tree held, freed by the close; 0 in a home close. */
   readonly freedMb: number;
@@ -49,6 +52,13 @@ export interface CloseRecord {
    * logged before teamrig 0.211.0, which resumes in the team's project.
    */
   readonly folder?: string;
+  /**
+   * Set when the tab it closed had resumed `hostSession` and took no turn since that reopen (T6974): a host that
+   * cannot run a resumed session (on 12-10, Claude Code queued the first prompt of a transcript another account owned
+   * and never ran it, 57 reopens) would stall it again, so its next reopen opens fresh. Absent otherwise; no new
+   * format, as with `folder`: an older teamrig ignores it and resumes.
+   */
+  readonly resumeStalled?: true;
 }
 
 export interface ReopenRecord {
@@ -97,7 +107,8 @@ export function parseSessionLogRecord(record: JsonRecord): SessionLogRecord | un
     return undefined;
   }
   const folder = stringField(record, 'folder');
-  return { kind: 'close', session, by, at, ...(hostSession === undefined ? {} : { hostSession }), idleMinutes, freedMb, ...(folder === undefined ? {} : { folder }) };
+  const stalled = record['resumeStalled'] === true ? { resumeStalled: true as const } : {};
+  return { kind: 'close', session, by, at, ...(hostSession === undefined ? {} : { hostSession }), idleMinutes, freedMb, ...(folder === undefined ? {} : { folder }), ...stalled };
 }
 
 /** The close that keeps a session hired with no room home until it has work and the host has room (T1364). */
@@ -113,6 +124,16 @@ function recordOf(record: SessionLogRecord): JsonRecord {
 export function closedOf(records: readonly SessionLogRecord[], session: string): CloseRecord | undefined {
   const newest = records.findLast((record) => record.session === session);
   return newest?.kind === 'close' ? newest : undefined;
+}
+
+/**
+ * `session`'s newest reopen record, whatever came after it; undefined when teamrig never reopened it. The idle check
+ * counts a reopened tab quiet from its instant at the earliest (T6922): a resumed tab may write nothing for minutes, and
+ * its old transcript's last turn would read it quiet since before its close; and a resume followed by no turn at all is
+ * one its host never ran (T6974).
+ */
+export function lastReopenOf(records: readonly SessionLogRecord[], session: string): ReopenRecord | undefined {
+  return records.findLast((record): record is ReopenRecord => record.kind === 'reopen' && record.session === session);
 }
 
 /** Each session's records, oldest first, by session id: what a reader shows of one session's closes and reopens. */

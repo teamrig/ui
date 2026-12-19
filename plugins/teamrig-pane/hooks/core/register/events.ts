@@ -27,7 +27,7 @@ import { parseWaits, type WaitReason } from './waits.ts';
  * (T1306), an update's `waits` (T1295), a task's `noGoal` mark (T1730), an update's `decided` mark (T1366) and its
  * `sizeBase` (T649), a task's `workClass` (T2076), a start's `oneCommit` mark (T2110), an update's hand step `audit`
  * (T2312), a card's `affects` (T2623), a task's `prepares` marker (T2453), an update's `securityVerdict` (T2761), a task's `blocker` mark on p0 (T4329)
- * and its `level` (T5201), which an older reader ignores, and the `imported` record (T5950), which it skips as unreadable:
+ * and its `level` (T5201), its `designFile` (T7206), which an older reader ignores, and the `imported` record (T5950), which it skips as unreadable:
  * each reads there as none (an answered update as a note alone). An older teamrig re-serialized the events of the snapshot a rotation or
  * `compact` rewrites, so it dropped such a field there (the archive keeps the lines as written); this one copies
  * each kept line as written (compaction.ts).
@@ -94,13 +94,15 @@ export interface TaskFields {
   /** The leader who pinned the task to the top of its owner's list, above priority; null: not pinned. Absent on older lines: not pinned. */
   readonly pin: string | null;
   /**
-   * The leader who exempted the task from its owner's rest (T4948): a session held by the daily cap or a plain budget
-   * cut still wakes for it (wake/exempt.ts), never past a stop. Null: not exempted. Absent on older lines: not exempted.
+   * Who exempted the task from budget holds: a leader (T4948), or the import source for an outside contributor's pull
+   * request (sync/pull-news.ts, T7170). A session held by the daily cap or a plain budget cut still wakes for it
+   * (wake/exempt.ts), never past a stop, and it starts past its class's spent share (register/wip.ts). Null: not
+   * exempted. Absent on older lines: not exempted.
    */
   readonly exempt: string | null;
   /**
-   * The work class (T2076), one of the team's `focus.classes` when written; null when no one set it, which counts as the
-   * team's `focus.defaultClass` (focus.ts). Parsing checks only its spelling, so a class a team later renames still
+   * The work class (T2076), one of the team's `priorities.classes` when written; null when no one set it, which counts as the
+   * team's `priorities.defaultClass` (focus.ts). Parsing checks only its spelling, so a class a team later renames still
    * reads. Absent on older lines: not set.
    */
   readonly workClass: string | null;
@@ -116,6 +118,17 @@ export interface TaskFields {
    * here, so a grouping level this code does not know is never offered as work. Absent on older lines: a plain task.
    */
   readonly level: TaskLevel | null;
+  /**
+   * The file a design task's text is in (`--design-file`, T7206), as its owner named it; null: the default, the
+   * task's folder's design.md. The security review pins this text, so the path is the owner's alone to set. Parsing
+   * checks it is one line of text; where it may point is judged where the file is read. Absent on older lines: null.
+   */
+  readonly designFile: string | null;
+}
+
+/** A design file path as a line holds it: one line of text, not blank. */
+export function isDesignFile(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && !/[\r\n]/.test(value);
 }
 
 /** A task's prep marker: the goal and the slice of it the task prepares. */
@@ -130,10 +143,11 @@ export function isTaskPrep(value: unknown): value is TaskPrep {
 }
 
 /**
- * What a register item is (`--type`): a `task`, the default, or a `bug`, such as a fix, an incident, the investigation
- * of a failure, a bug's design or the decision about one. What each type does is its row in item-types.ts.
+ * What a register item is (`--type`): a `task`, the default; a `bug`, such as a fix, an incident, the investigation
+ * of a failure, a bug's fix design or the decision about one; or a `design`, a technical design to be agreed before
+ * it is built (T7206). What each type does is its row in item-types.ts.
  */
-export const ITEM_TYPES = ['task', 'bug'] as const;
+export const ITEM_TYPES = ['task', 'bug', 'design'] as const;
 
 export type ItemType = (typeof ITEM_TYPES)[number];
 
@@ -163,7 +177,7 @@ const LEGACY_KINDS: ReadonlyMap<unknown, Pick<TaskFields, 'type' | 'critical'>> 
   ['critical', { type: 'bug', critical: true }],
 ]);
 
-export const TASK_FIELD_NAMES = ['title', 'description', 'owner', 'source', 'ref', 'priority', 'due', 'goals', 'noGoal', 'week', 'after', 'size', 'type', 'critical', 'pin', 'exempt', 'workClass', 'prepares', 'level'] as const;
+export const TASK_FIELD_NAMES = ['title', 'description', 'owner', 'source', 'ref', 'priority', 'due', 'goals', 'noGoal', 'week', 'after', 'size', 'type', 'critical', 'pin', 'exempt', 'workClass', 'prepares', 'level', 'designFile'] as const;
 
 export type TaskFieldName = (typeof TASK_FIELD_NAMES)[number];
 
@@ -329,7 +343,7 @@ const STATUS_NAME = /^[a-z]+(?:-[a-z]+)*$/;
 
 /**
  * The record an event is written as. A create line leaves out an empty `after`, a null `description`, `size`, `type`,
- * `pin`, `workClass`, `prepares` or `level` and a false `critical` or `noGoal`, which read back as none, so a task without them costs
+ * `pin`, `workClass`, `prepares`, `level` or `designFile` and a false `critical` or `noGoal`, which read back as none, so a task without them costs
  * no bytes and its line is the one an older teamrig wrote. A blocker priority, a create's or an update's, is written as
  * p0 with BLOCKER_FIELD (diskPriority).
  */
@@ -352,7 +366,8 @@ export function eventRecord(event: RegisterEvent): JsonRecord {
     (name === 'exempt' && task.exempt === null) ||
     (name === 'workClass' && task.workClass === null) ||
     (name === 'prepares' && task.prepares === null) ||
-    (name === 'level' && task.level === null);
+    (name === 'level' && task.level === null) ||
+    (name === 'designFile' && task.designFile === null);
   return { ...event, task: Object.fromEntries(Object.entries(task).filter(([name]) => !left(name))) };
 }
 
@@ -726,6 +741,12 @@ function readField(fields: { -readonly [K in TaskFieldName]?: TaskFields[K] }, n
         return `bad level ${JSON.stringify(value)}`;
       }
       fields.level = typeof value !== 'string' ? null : isTaskLevel(value) ? value : 'feature';
+      return undefined;
+    case 'designFile':
+      if (value !== undefined && value !== null && !isDesignFile(value)) {
+        return `bad designFile ${JSON.stringify(value)}`;
+      }
+      fields.designFile = isDesignFile(value) ? value : null;
       return undefined;
   }
 }

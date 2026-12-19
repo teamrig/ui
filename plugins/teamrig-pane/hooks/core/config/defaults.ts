@@ -15,7 +15,7 @@ import type {
   ContextFilesConfig,
   DbWriteGuardConfig,
   DecisionsConfig,
-  FocusConfig,
+  PrioritiesConfig,
   GithubConfig,
   IssueFieldsConfig,
   HeadroomConfig,
@@ -40,12 +40,14 @@ import type {
   RegisterConfig,
   ScaleOutConfig,
   SkillsConfig,
+  StackCheckConfig,
   StatusLineConfig,
   StepsConfig,
   SyncConfig,
   TestsConfig,
   TurnLogConfig,
   NeedsYouConfig,
+  ChatConfig,
   MeetingNoticesConfig,
   WakeConfig,
   StablePeriodsConfig,
@@ -95,6 +97,7 @@ export const DEFAULT_REGISTER: RegisterConfig = {
   maxText: 300,
   secretPatterns: [],
   requireDescription: true,
+  raiseWaitedOn: true,
   similarThreshold: 0.35,
   requireEvidenceOnDone: true,
   requireSkillOnDone: true,
@@ -112,6 +115,8 @@ export const DEFAULT_REGISTER: RegisterConfig = {
    * 3 at the median and 9 at the 90th percentile; the two days past 10 (36 and 19) were the run that raised the question.
    * goalProgressDays: a working day that moves no planned task is the drift to catch the next morning.
    * overSizeMultiple: the old register flagged a task whose cost passed twice its estimate (T327).
+   * leftoverBranches: a team prunes its landed branches with `teamrig branch prune` once their count reaches a page of
+   * `git branch` output (T6932); fewer than that cost nothing to keep.
    * blockerOpenAfterHours: a blocker is fixed now, so half a working day unfixed is the time to ask why (T4329).
    */
   check: {
@@ -119,9 +124,11 @@ export const DEFAULT_REGISTER: RegisterConfig = {
     notPickedUpAfterHours: 24,
     blockerOpenAfterHours: 4,
     prioritySkipAfterHours: 24,
+    caseDraftAfterHours: 24,
     maxSelfMadePerDay: 10,
     goalProgressDays: 1,
     overSizeMultiple: 2,
+    leftoverBranches: 25,
     weekLengthDays: 7,
     stopgapFiles: ['CLAUDE.md', '.claude/rules'],
   },
@@ -235,7 +242,7 @@ export const DEFAULT_PROMPTS: PromptsConfig = {
 };
 
 /** Refused by default: a secret printed into a session lands in its transcript and every later prompt (T660, 10-19). */
-export const DEFAULT_SECRET_GUARD: SecretGuardConfig = { secretReads: 'deny', writes: 'deny', paths: [], envNames: [], commands: [], redact: true };
+export const DEFAULT_SECRET_GUARD: SecretGuardConfig = { secretReads: 'deny', writes: 'deny', paths: [], envNames: [], commands: [], redact: true, fixtureSkip: true };
 
 /**
  * `ask` by default: a hand-run write is sometimes the right step, once the owner has seen its counts or preview, so
@@ -293,6 +300,7 @@ export const DEFAULT_COMMITS: CommitsConfig = {
   sourcePatterns: ['\\.([cm]?[jt]sx?|py|go|rs|java|kt|cs|c|cc|cpp|h|hpp|rb|swift|vue|svelte|sh|ps1)$'],
   gate: 'warn',
   stamp: true,
+  coAuthor: 'keep',
 };
 
 /**
@@ -352,6 +360,8 @@ export const DEFAULT_LEAD_BOUNDARY: LeadBoundaryConfig = { enabled: true, ownPat
 export const DEFAULT_TURN_LOG: TurnLogConfig = { enabled: true, keepHours: 24 };
 /** On for every ask but an API error, which needs no answer; no OS notification (the owner's order, T2511). */
 export const DEFAULT_NEEDS_YOU: NeedsYouConfig = { enabled: true, kinds: ['permission', 'question', 'elicitation', 'decision'], osToast: false };
+/** Rule 7 (#2473): a digest at most each 10 minutes; 12 messages a sender and 30 a tree in an hour. */
+export const DEFAULT_CHAT: ChatConfig = { notices: {}, caps: { digestMinutes: 10, perSenderPerHour: 12, treePerHour: 30 }, aliases: {} };
 /** The owner's orders (T2405, T4299): 5 minutes ahead and at the slot, and a missed alert 5 minutes in, on every channel. */
 export const DEFAULT_MEETING_NOTICES: MeetingNoticesConfig = {
   enabled: true,
@@ -370,7 +380,7 @@ export const DEFAULT_MEETING_NOTICES: MeetingNoticesConfig = {
  * caps a session at 4 an hour however much is handed. No day start: waking every session each morning costs up to
  * 210k W each, so a team opts in with `wake.dayStartUtc`.
  */
-export const DEFAULT_WAKE: WakeConfig = { enabled: true, priority: 1, batchSeconds: 120, minGapMinutes: 15, maxGapMinutes: 30 };
+export const DEFAULT_WAKE: WakeConfig = { enabled: true, priority: 1, batchSeconds: 120, minGapMinutes: 15, maxGapMinutes: 30, pileUpTasks: 3, pileUpHours: 2 };
 
 /**
  * The agenda panel is on: it shows only in the lead's tab while a meeting is open, so it costs no other tab anything.
@@ -379,19 +389,26 @@ export const DEFAULT_WAKE: WakeConfig = { enabled: true, priority: 1, batchSecon
  * readable behind it. A break-through lifts it for two minutes: long enough to read the message and answer it, short
  * enough that the meeting gets its focus back on its own (T2524). The status line marks are on: they only lead the
  * meeting tab's line with its title and add a few words to the others' while a meeting is open (T2513); the purple is
- * teamrig's theme colour, by the owner's call (T2985), and reads on dark and light terminal themes alike.
+ * teamrig's theme colour, by the owner's call (T2985), and reads on dark and light terminal themes alike. An owner
+ * quiet for 15 minutes counts as gone from the meeting (#921): a short pause to read or think is shorter, and a
+ * session teamrig woke ends a meeting the owner left without waiting long.
  */
 export const DEFAULT_MEETING: MeetingConfig = {
   panel: { enabled: true },
   spotlight: { enabled: true, dim: 0.6, breakthroughSeconds: 120 },
   statusLine: { enabled: true, colour: '#8b57e3', heldText: 'owner in meeting' },
+  ownerLeftMinutes: 15,
 };
 
 /** About a screenful: two or three failing tests with their errors and first stack frames. */
-export const DEFAULT_TESTS: TestsConfig = { maxFailureChars: 4000 };
+/** Ten silent minutes: a quiet build or a slow suite step prints within it, while a hung run is stopped the same hour. */
+export const DEFAULT_TESTS: TestsConfig = { maxFailureChars: 4000, idleStopSeconds: 600 };
 
 /** A week: time to notice a step went wrong and take its backup back. */
 export const DEFAULT_STEPS: StepsConfig = { backupDays: 7 };
+
+/** A month: advisories for a stack's runtime, packages and tools land weekly, and a month bounds how long one goes unseen. */
+export const DEFAULT_STACK_CHECK: StackCheckConfig = { everyDays: 30 };
 
 /**
  * GitHub's own field names and default issue types. A goal is a Feature, as an issue opened for one is typed
@@ -454,6 +471,7 @@ export const DEFAULT_SYNC: SyncConfig = { scope: DEFAULT_SCOPE, ...DEFAULT_CAPS 
 export const DEFAULT_REFRESH: RefreshConfig = {
   enabled: true,
   contextTokens: 120_000,
+  sessionContextTokens: {},
   everyTasks: 3,
   everyTasksMinTokens: 80_000,
   tabTitle: true,
@@ -488,6 +506,9 @@ export const DEFAULT_IDLE: IdleConfig = { mode: 'on', keepOpen: [], leaders: 'ro
  */
 export const DEFAULT_OPEN: OpenConfig = { terminal: 'auto', teamWindow: false, overlay: false, overlayKey: 'Ctrl+]', headroom: DEFAULT_HEADROOM, idle: DEFAULT_IDLE, restriction: { sessions: {} } };
 
+/** No plugin folder beyond the installed plugins. */
+export const DEFAULT_PLUGIN_DIRS: readonly string[] = [];
+
 /** The status line shows the session's folder, its branch and the team's pace line, unless the team turns them off. */
 export const DEFAULT_STATUS_LINE: StatusLineConfig = { folder: true, branch: true, pace: true };
 
@@ -499,7 +520,7 @@ export const DEFAULT_STATUS_LINE: StatusLineConfig = { folder: true, branch: tru
  * session keeps one shippable slice open, a second only while the first waits (owner orders 11-07, T2201, T2215), and
  * none needing a new owner decision opens while 5 wait in the tree, about what one daily meeting answers (T2215).
  */
-export const DEFAULT_FOCUS: FocusConfig = {
+export const DEFAULT_PRIORITIES: PrioritiesConfig = {
   classes: ['Roadmap', 'Maintenance', 'Improvements'],
   roadmapClass: 'Roadmap',
   maintenanceClass: 'Maintenance',
@@ -523,7 +544,7 @@ export const DEFAULT_FOCUS: FocusConfig = {
     minSizePct: 0.05,
   },
   expedite: { critical: true, ownerP1: true },
-  wip: { mode: 'refuse', maxInProgress: 3 },
+  startHold: { mode: 'refuse', maxInProgress: 3 },
   allocation: { Roadmap: 60, Maintenance: 25, Improvements: 15 },
   allocationPolicy: 'work-conserving',
   leaderWaitMinutes: 60,
@@ -543,7 +564,8 @@ export const QUEUE_TTL_MARGIN_MINUTES = 10;
  * for the lock, and its memory is sampled every 15 seconds while it runs. The line is in `pipeline` order: a waiting
  * step's priority rises a level each 15 minutes, at most 2 steps of one session run, and 2 heavy steps share the host
  * with the lock file free, the second let in only while 25% of the CPU is idle. A team whose own deploy tool takes the lock file without first waiting for the shares in
- * `<lock>.shared` to end sets `serial`, else that tool could start a roll beside 2 heavy builds.
+ * `<lock>.shared` to end sets `serial`, else that tool could start a roll beside 2 heavy builds. A merge or ship step
+ * waits for the tasks its own task is planned after to land, and the lead hears of a wait past 2 hours.
  */
 export const DEFAULT_QUEUE: QueueConfig = {
   lockTtlMinutes: 150,
@@ -561,6 +583,9 @@ export const DEFAULT_QUEUE: QueueConfig = {
   maxHeavyParallel: 2,
   maxSmallParallel: 4,
   heavyIdleCpuPct: 25,
+  allCoreKinds: ['test', 'push', 'merge', 'ship'],
+  waitOnAfter: true,
+  afterAlertMinutes: 120,
 };
 
 /** A waiting delivery step looks again every 30 seconds; a deploy step waits up to an hour for freezes and the host lock. */
@@ -582,7 +607,7 @@ export const DEFAULT_STABLE_PERIODS: StablePeriodsConfig = { settleMinutes: 30, 
  * Conventional Branch names (`feat/t12-parser`, `fix/t13-login-loop`): a task's branch is a feat, a bug's a fix, its
  * slug at most 40 characters, and a new branch named any other way is refused.
  */
-export const DEFAULT_BRANCHES: BranchesConfig = { pattern: '{type}/{id}-{slug}', typePatterns: {}, itemTypes: { task: 'feat', bug: 'fix' }, classes: {}, slugMax: 40, enforce: true };
+export const DEFAULT_BRANCHES: BranchesConfig = { pattern: '{type}/{id}-{slug}', typePatterns: {}, itemTypes: { task: 'feat', bug: 'fix', design: 'docs' }, classes: {}, slugMax: 40, enforce: true };
 
 /**
  * A burst spends more of the week, so the owner approves each one. A surplus burst may start from 48 hours before

@@ -4,9 +4,10 @@ import { ADMISSION_MODES, isAdmissionMode } from '../delivery/admission.ts';
 import { ASSIGNED_SCOPES, isAssignedScope } from '../sync/scope.ts';
 import { CHANGE_SOURCE_IDS, isChangeSourceId } from '../changes/ids.ts';
 import { deployTargetsOf } from '../delivery/targets.ts';
+import { isStepKind, STEP_KINDS, type StepKind } from '../delivery/process-request.ts';
 import { ADDRESS_PATTERN, splitAddress } from '../core/address.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
-import { isHomePath } from './home-path.ts';
+import { expandHomePath, isHomePath } from './home-path.ts';
 import { DELIVERY_NAME, isProjectName } from './project-name.ts';
 import { isReservedName, MACHINE_NAME_PATTERN, MACHINE_NAME_RULE, NAME_PATTERN, NAME_RULE, RESERVED_NAMES } from '../core/ids.ts';
 import { isMinuteInSpan, parseUtcDeadline, utcMinuteOf } from '../core/time.ts';
@@ -20,6 +21,7 @@ import { isServiceCommand, SERVICE_COMMANDS, TEAM_HELD_COMMANDS, type ServiceCom
 import { PREFIX_PATTERN } from '../readonly-shell/rules.ts';
 import { CORE_RULE_KEYS, isCoreRuleKey } from '../rules/keys.ts';
 import { isNeedKind, NEED_KINDS, type NeedKind } from '../tabs/need-kind.ts';
+import { isNoticeKind, NOTICE_KINDS, type NoticeKind } from '../chat/kind.ts';
 import {
   DEFAULT_ALERTS,
   DEFAULT_BUDGET,
@@ -45,6 +47,7 @@ import {
   DEFAULT_LEAD_BOUNDARY,
   DEFAULT_TURN_LOG,
   DEFAULT_NEEDS_YOU,
+  DEFAULT_CHAT,
   DEFAULT_MEETING_NOTICES,
   DEFAULT_LOOPS,
   DEFAULT_MERGE_REMOTE,
@@ -54,6 +57,7 @@ import {
   DEFAULT_IDLE,
   DEFAULT_OPEN,
   DEFAULT_OWNER_GATES,
+  DEFAULT_PLUGIN_DIRS,
   DEFAULT_SECURITY_GATES,
   DEFAULT_HOSTS,
   DEFAULT_COMMIT_GUARD,
@@ -70,7 +74,8 @@ import {
   DEFAULT_SESSION_SHARE,
   DEFAULT_SKILLS,
   DEFAULT_STATUS_LINE,
-  DEFAULT_FOCUS,
+  DEFAULT_PRIORITIES,
+  DEFAULT_STACK_CHECK,
   DEFAULT_STEPS,
   DEFAULT_TESTS,
   DEFAULT_WAKE,
@@ -90,6 +95,7 @@ import {
   BUDGET_ACCOUNT_MAX_LENGTH,
   CLIENT_RECEIVER_PATTERN,
   CONNECTOR_LIMITS,
+  CHAT_LIMITS,
   CONFIG_LIMITS,
   DB_PROGRAM_NAME_PATTERN,
   DB_WRITE_ENTRYPOINT_LIMITS,
@@ -127,6 +133,7 @@ import {
   isPackageInstalls,
   isBurstPolicy,
   isCommitGate,
+  isCoAuthorChoice,
   isConflictWinner,
   isEffortLevel,
   isEscalation,
@@ -229,8 +236,8 @@ import {
   type SessionBudget,
   type SkillsConfig,
   type StatusLineConfig,
-  type FocusConfig,
-  type FocusScoreConfig,
+  type PrioritiesConfig,
+  type PrioritiesScoreConfig,
   isWipMode,
   WIP_MODES,
   ALLOCATION_POLICIES,
@@ -245,7 +252,12 @@ import {
   type UiConfig,
   UI_MODES,
   isUiMode,
+  type AutoUpdateConfig,
+  UPDATE_CHANNELS,
+  isUpdateChannel,
   type NeedsYouConfig,
+  type ChatConfig,
+  type ChatSender,
   type MeetingNoticesConfig,
   type WakeConfig,
   type StablePeriodsConfig,
@@ -419,6 +431,26 @@ function readLeads(read: ConfigReader, raw: JsonRecord, sessions: readonly strin
 /** Whether `text` is one line naming a path in full: absolute, or from the home folder (`~/…`, `expandConfigHomePaths`). */
 function isFullPathLine(text: string): boolean {
   return !/[\r\n]/.test(text) && (ABSOLUTE_PATH.test(text) || isHomePath(text));
+}
+
+/** A folder named in full, on one line: a relative one would turn on whichever folder a command runs in. */
+const isAbsoluteFolder: Check<string> = (text) => (isFullPathLine(text) ? undefined : 'expected an absolute folder path, or one from ~/, on one line');
+
+/**
+ * The plugin folders a config file's raw JSON names, for a config that does not load: each string item that passes
+ * the key's own check, `~/` read from `home`. The install guard keeps them guarded while the config is broken for a
+ * reason outside `pluginDirs` (an unusable `configVersion`, say), as a broken config leaves the kit places on and the
+ * host loads the folders again once it is fixed. None when the text is no JSON object.
+ */
+export function rawPluginDirsOf(text: string, home: string): string[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const list = isRecord(raw) ? raw['pluginDirs'] : undefined;
+  return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string' && isAbsoluteFolder(item) === undefined).map((dir) => expandHomePath(dir, home)) : [];
 }
 
 /** A file named in full, on one line: a hook reads it from whichever folder its session runs in. */
@@ -650,6 +682,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
   // T2256: the question picker stopped the lead's session in the meeting too; the meeting asks only in plain text.
   read.dropped(decisions, 'askWith', 'decisions', 'the daily meeting asks the owner each decision in plain text, the picker guard refusing the question picker to the lead too');
   reportRenamedKey(read, raw, '', 'coordinator', 'delivery');
+  reportRenamedKey(read, raw, '', 'focus', 'priorities');
   const ownerGates = read.stringList(
     raw,
     'ownerGates',
@@ -672,6 +705,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     },
     leads,
     ownerGates,
+    pluginDirs: read.stringList(raw, 'pluginDirs', '', DEFAULT_PLUGIN_DIRS, shortLine(CONFIG_LIMITS.pluginDirs.maxLength, isAbsoluteFolder), CONFIG_LIMITS.pluginDirs.maxItems),
     securityGates: readSecurityGates(read, raw, ownerGates),
     hosts: readHosts(read, raw),
     ruleConflicts: read.list(
@@ -747,15 +781,21 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     wake: parseWake(read, read.section(raw, 'wake', ''), budget.quietHours),
     tests: {
       maxFailureChars: read.integer(read.section(raw, 'tests', ''), 'maxFailureChars', 'tests', DEFAULT_TESTS.maxFailureChars, CONFIG_LIMITS.maxFailureChars),
+      idleStopSeconds: read.integer(read.section(raw, 'tests', ''), 'idleStopSeconds', 'tests', DEFAULT_TESTS.idleStopSeconds, CONFIG_LIMITS.idleStopSeconds),
     },
     steps: {
       backupDays: read.integer(read.section(raw, 'steps', ''), 'backupDays', 'steps', DEFAULT_STEPS.backupDays, CONFIG_LIMITS.stepBackupDays),
+    },
+    stackCheck: {
+      everyDays: read.integer(read.section(raw, 'stackCheck', ''), 'everyDays', 'stackCheck', DEFAULT_STACK_CHECK.everyDays, CONFIG_LIMITS.stackCheckEveryDays),
     },
     github: parseGithub(read, read.section(raw, 'github', ''), sessions),
     sync: parseSync(read, read.section(raw, 'sync', '')),
     serviceRoles: parseServiceRoles(read, read.section(raw, 'serviceRoles', ''), sessions),
     connectors: parseConnectors(read, read.section(raw, 'connectors', '')),
     terminalHosts: parseTerminalHosts(read, read.section(raw, 'terminalHosts', '')),
+    // The connectors section as written: parseConnectors reports its shape once.
+    chat: parseChat(read, read.section(raw, 'chat', ''), isRecord(raw['connectors']) ? raw['connectors'] : {}),
     alerts: parseAlerts(read, read.section(raw, 'alerts', '')),
     decisions: {
       batchTimesUtc: read.stringList(decisions, 'batchTimesUtc', 'decisions', DEFAULT_DECISIONS.batchTimesUtc, isUtcTime, CONFIG_LIMITS.decisionBatchTimes.maxItems),
@@ -767,6 +807,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     needsYou: parseNeedsYou(read, read.section(raw, 'needsYou', '')),
     pickerGuard: { enabled: read.boolean(pickerGuard, 'enabled', 'pickerGuard', true) },
     cliOnPath: { enabled: read.boolean(cliOnPath, 'enabled', 'cliOnPath', true) },
+    autoUpdate: parseAutoUpdate(read, read.section(raw, 'autoUpdate', '')),
     meeting: parseMeeting(read, read.section(raw, 'meeting', '')),
     turnLog: parseTurnLog(read, read.section(raw, 'turnLog', '')),
     ui: parseUi(read, read.section(raw, 'ui', '')),
@@ -774,14 +815,14 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     meetingNotices: parseMeetingNotices(read, read.section(raw, 'meetingNotices', '')),
     readonlyShell: parseReadonlyShell(read, read.section(raw, 'readonlyShell', '')),
     permissions: parsePermissions(read, read.section(raw, 'permissions', '')),
-    refresh: parseRefresh(read, read.section(raw, 'refresh', '')),
+    refresh: parseRefresh(read, read.section(raw, 'refresh', ''), sessions),
     hiring: parseHiring(read, read.section(raw, 'hiring', '')),
     burst: parseBurst(read, read.section(raw, 'burst', '')),
     rush: parseRush(read, read.section(raw, 'rush', '')),
     replies: parseReplies(read, read.section(raw, 'replies', '')),
     open: parseOpen(read, read.section(raw, 'open', ''), sessions),
     statusLine: parseStatusLine(read, read.section(raw, 'statusLine', '')),
-    focus: parseFocus(read, read.section(raw, 'focus', '')),
+    priorities: parsePriorities(read, read.section(raw, 'priorities', '')),
     launch,
     paths: parsePaths(read, read.section(raw, 'paths', '')),
   };
@@ -812,8 +853,8 @@ function withKnownProjectNames(read: ConfigReader, config: KitConfig): KitConfig
 
 /**
  * `meeting`: the agenda panel's switch, the spotlight's with its dim, bounded so the screen stays readable, and how
- * long a break-through lifts it, and the status line's marks, with a colour the ANSI code can take and a held text
- * that keeps the line one row.
+ * long a break-through lifts it, the status line's marks, with a colour the ANSI code can take and a held text
+ * that keeps the line one row, and how long the owner counts as still in the meeting after a prompt.
  */
 function parseMeeting(read: ConfigReader, raw: JsonRecord): MeetingConfig {
   const spotlight = read.section(raw, 'spotlight', 'meeting');
@@ -837,6 +878,7 @@ function parseMeeting(read: ConfigReader, raw: JsonRecord): MeetingConfig {
         CONFIG_LIMITS.spotlightBreakthroughSeconds,
       ),
     },
+    ownerLeftMinutes: read.integer(raw, 'ownerLeftMinutes', 'meeting', DEFAULT_MEETING.ownerLeftMinutes, CONFIG_LIMITS.meetingOwnerLeftMinutes),
   };
 }
 
@@ -906,7 +948,9 @@ function parseWake(read: ConfigReader, raw: JsonRecord, quietHours: QuietHours |
   if (maxGapMinutes < minGapMinutes) {
     read.report('wake.maxGapMinutes', `is less than wake.minGapMinutes (${minGapMinutes}); read as ${minGapMinutes}`);
   }
-  const wake: WakeConfig = { enabled, priority, batchSeconds, minGapMinutes, maxGapMinutes: Math.max(maxGapMinutes, minGapMinutes) };
+  const pileUpTasks = read.integer(raw, 'pileUpTasks', 'wake', DEFAULT_WAKE.pileUpTasks, CONFIG_LIMITS.wakePileUpTasks);
+  const pileUpHours = read.integer(raw, 'pileUpHours', 'wake', DEFAULT_WAKE.pileUpHours, CONFIG_LIMITS.wakePileUpHours);
+  const wake: WakeConfig = { enabled, priority, batchSeconds, minGapMinutes, maxGapMinutes: Math.max(maxGapMinutes, minGapMinutes), pileUpTasks, pileUpHours };
   const dayStartUtc = read.optionalString(raw, 'dayStartUtc', 'wake', isUtcTime);
   if (dayStartUtc === undefined) {
     return wake;
@@ -1205,6 +1249,87 @@ function parseTerminalHostPin(read: ConfigReader, entry: JsonRecord, at: string)
   return path === undefined ? undefined : { path, sha256, args };
 }
 
+/**
+ * `chat` (#2473 slice 1): each notice kind's chat connector ids, the caps and the teams' aliases; and the `senders`
+ * of each connector section, the one key there that is core's, not the connector's. A sender of any role but `owner`
+ * is an issue, so the load refuses a `contact` (C5) until its own review.
+ */
+function parseChat(read: ConfigReader, raw: JsonRecord, connectors: JsonRecord): ChatConfig {
+  const d = DEFAULT_CHAT;
+  const noticesRaw = read.section(raw, 'notices', 'chat');
+  const notices: Partial<Record<NoticeKind, readonly string[]>> = {};
+  for (const kind of Object.keys(noticesRaw)) {
+    if (!isNoticeKind(kind)) {
+      read.report(`chat.notices.${kind}`, `is no notice kind; the kinds are ${NOTICE_KINDS.join(', ')}`);
+      continue;
+    }
+    const id = (value: unknown, itemPath: string): string | undefined =>
+      read.stringItem(value, itemPath, (text) => (CONNECTOR_LIMITS.idPattern.test(text) ? undefined : 'a connector id: lower-case words joined by -'));
+    notices[kind] = read.list(noticesRaw, kind, 'chat.notices', [], id, CHAT_LIMITS.connectorsPerKind);
+  }
+  const capsRaw = read.section(raw, 'caps', 'chat');
+  const caps = {
+    digestMinutes: read.integer(capsRaw, 'digestMinutes', 'chat.caps', d.caps.digestMinutes, CHAT_LIMITS.digestMinutes),
+    perSenderPerHour: read.integer(capsRaw, 'perSenderPerHour', 'chat.caps', d.caps.perSenderPerHour, CHAT_LIMITS.perSenderPerHour),
+    treePerHour: read.integer(capsRaw, 'treePerHour', 'chat.caps', d.caps.treePerHour, CHAT_LIMITS.treePerHour),
+  };
+  if (caps.treePerHour < caps.perSenderPerHour) {
+    read.report('chat.caps.treePerHour', `is below perSenderPerHour (${caps.perSenderPerHour}): the tree's cap holds every sender's`);
+  }
+  const aliasesRaw = read.section(raw, 'aliases', 'chat');
+  const aliases: Record<string, string> = {};
+  const teams = Object.keys(aliasesRaw);
+  if (teams.length > CHAT_LIMITS.maxAliases) {
+    read.report('chat.aliases', `names ${teams.length} teams; at most ${CHAT_LIMITS.maxAliases}`);
+  } else {
+    for (const team of teams) {
+      const alias = read.string(aliasesRaw, team, 'chat.aliases', '', (text) => (CHAT_LIMITS.aliasPattern.test(text) ? undefined : 'a short name of up to 24 letters, digits, spaces, dots, dashes or underscores'));
+      if (alias !== '') {
+        aliases[team] = alias;
+      }
+    }
+  }
+  checkChatSenders(read, connectors);
+  return { notices, caps, aliases };
+}
+
+/** Reports each connector section's `senders` entry that is not `{ id, role: 'owner' }`, or names an id twice. */
+function checkChatSenders(read: ConfigReader, connectors: JsonRecord): void {
+  for (const [connector, section] of Object.entries(connectors)) {
+    if (!CONNECTOR_LIMITS.idPattern.test(connector) || !isRecord(section) || section['senders'] === undefined) {
+      continue;
+    }
+    const path = `connectors.${connector}`;
+    const seen = new Set<string>();
+    const sender = (value: unknown, itemPath: string): ChatSender | undefined => {
+      const entry = read.objectItem(value, itemPath);
+      if (entry === undefined) {
+        return undefined;
+      }
+      const stray = Object.keys(entry).filter((key) => key !== 'id' && key !== 'role');
+      if (stray.length > 0) {
+        read.report(itemPath, `takes only id and role, not ${stray.join(', ')}`);
+        return undefined;
+      }
+      const id = read.requiredString(entry, 'id', itemPath, (text) => (CHAT_LIMITS.senderIdPattern.test(text) ? undefined : "the app's own user id, up to 64 letters, digits or _@.:-"));
+      const role = read.requiredString(entry, 'role', itemPath);
+      if (role !== 'owner') {
+        read.report(`${itemPath}.role`, role === 'contact' ? 'contact senders wait for their own review; only owner is taken' : 'only owner is taken');
+        return undefined;
+      }
+      if (id === '' || seen.has(id)) {
+        if (id !== '') {
+          read.report(`${itemPath}.id`, `names ${id} a second time`);
+        }
+        return undefined;
+      }
+      seen.add(id);
+      return { id, role };
+    };
+    read.list(section, 'senders', path, [], sender, CHAT_LIMITS.maxSenders);
+  }
+}
+
 /** The shape of a command name in the table (`issue close`): a name of this shape the table lacks may be a newer one. */
 const COMMAND_NAME_SHAPE = /^[a-z][a-z-]*(?: [a-z][a-z-]*){1,3}$/;
 
@@ -1382,7 +1507,7 @@ const RENAMED_PRIORITIES_KEY = 'tiers';
 const MOVED_BUDGET_KEY = 'budget';
 
 /**
- * Reports `raw`'s `from`, below `path` ('' for the top level), as renamed to `to`. The v4-to-v5 and v7-to-v8
+ * Reports `raw`'s `from`, below `path` ('' for the top level), as renamed to `to`. The v4-to-v5, v7-to-v8 and v10-to-v11
  * migrations rename each key they name (src/config/migrate.ts), so a current file holds one only when written so by
  * hand, and it is read as nothing, never as an alias.
  */
@@ -1644,6 +1769,10 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     read.report(`${path}.smallMaxRunMinutes`, `must be at most maxRunMinutes (${longestRun})`);
   }
   const admission = read.string(raw, 'admission', path, DEFAULT_QUEUE.admission, oneOf(ADMISSION_MODES));
+  const stepKind = (value: unknown, itemPath: string): StepKind | undefined => {
+    const text = read.stringItem(value, itemPath, oneOf(STEP_KINDS));
+    return text !== undefined && isStepKind(text) ? text : undefined;
+  };
   return {
     ...(lockPath === undefined ? {} : { lockPath }),
     lockTtlMinutes,
@@ -1661,6 +1790,9 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     maxHeavyParallel: read.integer(raw, 'maxHeavyParallel', path, DEFAULT_QUEUE.maxHeavyParallel, CONFIG_LIMITS.queueMaxHeavyParallel),
     maxSmallParallel: read.integer(raw, 'maxSmallParallel', path, DEFAULT_QUEUE.maxSmallParallel, CONFIG_LIMITS.queueMaxSmallParallel),
     heavyIdleCpuPct: read.integer(raw, 'heavyIdleCpuPct', path, DEFAULT_QUEUE.heavyIdleCpuPct, CONFIG_LIMITS.queueHeavyIdleCpuPct),
+    allCoreKinds: read.list(raw, 'allCoreKinds', path, DEFAULT_QUEUE.allCoreKinds, stepKind, STEP_KINDS.length),
+    waitOnAfter: read.boolean(raw, 'waitOnAfter', path, DEFAULT_QUEUE.waitOnAfter),
+    afterAlertMinutes: read.integer(raw, 'afterAlertMinutes', path, DEFAULT_QUEUE.afterAlertMinutes, CONFIG_LIMITS.queueAfterAlertMinutes),
   };
 }
 
@@ -1932,6 +2064,7 @@ function parseRegister(read: ConfigReader, raw: JsonRecord): RegisterConfig {
     maxText: read.integer(raw, 'maxText', path, defaults.maxText, { min: 20, max: 5_000 }),
     secretPatterns: read.stringList(raw, 'secretPatterns', path, defaults.secretPatterns, isValidRegex),
     requireDescription: read.boolean(raw, 'requireDescription', path, defaults.requireDescription),
+    raiseWaitedOn: read.boolean(raw, 'raiseWaitedOn', path, defaults.raiseWaitedOn),
     similarThreshold: read.number(raw, 'similarThreshold', path, defaults.similarThreshold, CONFIG_LIMITS.registerSimilarThreshold),
     requireEvidenceOnDone: read.boolean(raw, 'requireEvidenceOnDone', path, defaults.requireEvidenceOnDone),
     requireSkillOnDone: read.boolean(raw, 'requireSkillOnDone', path, defaults.requireSkillOnDone),
@@ -1963,9 +2096,11 @@ function parseRegister(read: ConfigReader, raw: JsonRecord): RegisterConfig {
       notPickedUpAfterHours: read.integer(check, 'notPickedUpAfterHours', `${path}.check`, defaults.check.notPickedUpAfterHours, { min: 1 }),
       blockerOpenAfterHours: read.integer(check, 'blockerOpenAfterHours', `${path}.check`, defaults.check.blockerOpenAfterHours, { min: 1 }),
       prioritySkipAfterHours: read.integer(check, 'prioritySkipAfterHours', `${path}.check`, defaults.check.prioritySkipAfterHours, { min: 1 }),
+      caseDraftAfterHours: read.integer(check, 'caseDraftAfterHours', `${path}.check`, defaults.check.caseDraftAfterHours, { min: 1 }),
       maxSelfMadePerDay: read.integer(check, 'maxSelfMadePerDay', `${path}.check`, defaults.check.maxSelfMadePerDay, CONFIG_LIMITS.maxSelfMadePerDay),
       goalProgressDays: read.integer(check, 'goalProgressDays', `${path}.check`, defaults.check.goalProgressDays, CONFIG_LIMITS.goalProgressDays),
       overSizeMultiple: read.number(check, 'overSizeMultiple', `${path}.check`, defaults.check.overSizeMultiple, CONFIG_LIMITS.overSizeMultiple),
+      leftoverBranches: read.integer(check, 'leftoverBranches', `${path}.check`, defaults.check.leftoverBranches, CONFIG_LIMITS.leftoverBranches),
       weekLengthDays: read.integer(check, 'weekLengthDays', `${path}.check`, defaults.check.weekLengthDays, { min: 1, max: 31 }),
       stopgapFiles: read.stringList(
         check,
@@ -2056,6 +2191,12 @@ function parseUi(read: ConfigReader, raw: JsonRecord): UiConfig {
   read.dropped(raw, 'path', 'ui', UI_PATH_DROPPED);
   const named = read.string(raw, 'mode', 'ui', DEFAULT_UI.mode, oneOf(UI_MODES));
   return { mode: isUiMode(named) ? named : DEFAULT_UI.mode };
+}
+
+/** `autoUpdate`: a channel that is none of the release channels suggests nothing. */
+function parseAutoUpdate(read: ConfigReader, raw: JsonRecord): AutoUpdateConfig {
+  const named = read.optionalString(raw, 'suggestedChannel', 'autoUpdate', oneOf(UPDATE_CHANNELS));
+  return isUpdateChannel(named) ? { suggestedChannel: named } : {};
 }
 
 /** A pin's key id: the name the adapter gives the key, one word, so a challenge names it plainly. */
@@ -2257,104 +2398,105 @@ function parseStatusLine(read: ConfigReader, raw: JsonRecord): StatusLineConfig 
 }
 
 /** A few classes keep a task row short; 12 leaves room for a team's own split. */
-const FOCUS_MAX_CLASSES = 12;
+const PRIORITIES_MAX_CLASSES = 12;
 /** A team works a handful of key results at once (T2076); 100 is far past any team today. */
-const FOCUS_KEY_RESULTS = { min: 1, max: 100 } as const;
+const PRIORITIES_KEY_RESULTS = { min: 1, max: 100 } as const;
 /** One part of a cost of delay; 1000 is far past the defaults' 20, so a team can widen the scale. */
-const FOCUS_SCORE_VALUE = { min: 0, max: 1000 } as const;
+const PRIORITIES_SCORE_VALUE = { min: 0, max: 1000 } as const;
 /** A goal rank or a priority past the list takes its last value, so 20 entries is plenty. */
-const FOCUS_MAX_VALUES = 20;
+const PRIORITIES_MAX_VALUES = 20;
 /** Up to two months of warning before a due date. */
-const FOCUS_DUE_SOON_DAYS = { min: 0, max: 60 } as const;
+const PRIORITIES_DUE_SOON_DAYS = { min: 0, max: 60 } as const;
 /** 0 turns the unblocks part off; 10 lets a task that frees others outrank them tenfold. */
-const FOCUS_UNBLOCKS_SHARE = { min: 0, max: 10 } as const;
+const PRIORITIES_UNBLOCKS_SHARE = { min: 0, max: 10 } as const;
 /** A size in percent of the week: above 0, so a score never divides by 0, and at most the whole week. */
-const FOCUS_SIZE_PCT = { min: 0.01, max: 100 } as const;
-const FOCUS_MAX_IN_PROGRESS = { min: 1, max: 50 } as const;
+const PRIORITIES_SIZE_PCT = { min: 0.01, max: 100 } as const;
+const PRIORITIES_MAX_IN_PROGRESS = { min: 1, max: 50 } as const;
 /** 0 flags a Roadmap task the moment it waits on a leader; a week at most. */
-const FOCUS_LEADER_WAIT_MINUTES = { min: 0, max: 10_080 } as const;
-const FOCUS_PARK_AFTER_DAYS = { min: 1, max: 365 } as const;
-const FOCUS_PERCENT = { min: 0, max: 100 } as const;
+const PRIORITIES_LEADER_WAIT_MINUTES = { min: 0, max: 10_080 } as const;
+const PRIORITIES_PARK_AFTER_DAYS = { min: 1, max: 365 } as const;
+const PRIORITIES_PERCENT = { min: 0, max: 100 } as const;
 /** How far a class allocation's shares may sum from 100, so shares such as 33.3 read. */
-const FOCUS_ALLOCATION_SLACK = 0.5;
+const PRIORITIES_ALLOCATION_SLACK = 0.5;
 
 const isWorkClassName: Check<string> = (value) =>
   WORK_CLASS_NAME.test(value) ? undefined : 'expected a letter, then up to 31 letters, digits, spaces, _ or -';
 
 /**
- * `focus` (T2076). The classes, the class each role names and the allocation must agree; when they do not, each
+ * `priorities` (T2076). The classes, the class each role names and the allocation must agree; when they do not, each
  * problem is reported and all of them take their defaults together, so no task reads under a class the team lacks.
  */
-function parseFocus(read: ConfigReader, raw: JsonRecord): FocusConfig {
-  const path = 'focus';
-  const defaults = DEFAULT_FOCUS;
+function parsePriorities(read: ConfigReader, raw: JsonRecord): PrioritiesConfig {
+  const path = 'priorities';
+  const defaults = DEFAULT_PRIORITIES;
   const named = {
-    classes: focusClasses(read, raw, path),
+    classes: priorityClasses(read, raw, path),
     roadmapClass: read.string(raw, 'roadmapClass', path, defaults.roadmapClass, isWorkClassName),
     maintenanceClass: read.string(raw, 'maintenanceClass', path, defaults.maintenanceClass, isWorkClassName),
     defaultClass: read.string(raw, 'defaultClass', path, defaults.defaultClass, isWorkClassName),
-    allocation: focusAllocation(read, read.section(raw, 'allocation', path), `${path}.allocation`),
+    allocation: priorityAllocation(read, read.section(raw, 'allocation', path), `${path}.allocation`),
   };
   const problems = [
     ...(['roadmapClass', 'maintenanceClass', 'defaultClass'] as const)
       .filter((key) => !named.classes.includes(named[key]))
-      .map((key) => ({ at: `${path}.${key}`, why: `${named[key]} is not one of focus.classes (${named.classes.join(', ')})` })),
+      .map((key) => ({ at: `${path}.${key}`, why: `${named[key]} is not one of priorities.classes (${named.classes.join(', ')})` })),
     ...Object.keys(named.allocation)
       .filter((key) => !named.classes.includes(key))
-      .map((key) => ({ at: `${path}.allocation.${key}`, why: `${key} is not one of focus.classes (${named.classes.join(', ')})` })),
+      .map((key) => ({ at: `${path}.allocation.${key}`, why: `${key} is not one of priorities.classes (${named.classes.join(', ')})` })),
   ];
   const sum = Object.values(named.allocation).reduce((total, share) => total + share, 0);
-  if (Math.abs(sum - 100) > FOCUS_ALLOCATION_SLACK) {
+  if (Math.abs(sum - 100) > PRIORITIES_ALLOCATION_SLACK) {
     problems.push({ at: `${path}.allocation`, why: `the shares sum to ${sum}, not 100` });
   }
   for (const problem of problems) {
     read.report(problem.at, `${problem.why}; classes, roadmapClass, maintenanceClass, defaultClass and allocation take their defaults`);
   }
   const classes = problems.length === 0 ? named : pickClasses(defaults);
-  const wip = read.section(raw, 'wip', path);
-  const mode = read.string(wip, 'mode', `${path}.wip`, defaults.wip.mode, oneOf(WIP_MODES));
+  reportRenamedKey(read, raw, path, 'wip', 'startHold');
+  const startHold = read.section(raw, 'startHold', path);
+  const mode = read.string(startHold, 'mode', `${path}.startHold`, defaults.startHold.mode, oneOf(WIP_MODES));
   // A value that is no policy reads as fixed, the narrow side of an owner gate; left out, the default.
   const allocationPolicy = raw['allocationPolicy'] === undefined ? defaults.allocationPolicy : read.string(raw, 'allocationPolicy', path, 'fixed', oneOf(ALLOCATION_POLICIES));
   const expedite = read.section(raw, 'expedite', path);
   const improvementsDay = read.string(raw, 'improvementsDay', path, defaults.improvementsDay, oneOf(WEEKDAYS));
-  read.dropped(raw, 'maxOpenSlices', path, 'a cap across the tree let a lead fill it with its own team; each session keeps focus.slicesPerSession open');
+  read.dropped(raw, 'maxOpenSlices', path, 'a cap across the tree let a lead fill it with its own team; each session keeps priorities.slicesPerSession open');
   return {
     ...classes,
-    maxActiveKeyResults: read.integer(raw, 'maxActiveKeyResults', path, defaults.maxActiveKeyResults, FOCUS_KEY_RESULTS),
+    maxActiveKeyResults: read.integer(raw, 'maxActiveKeyResults', path, defaults.maxActiveKeyResults, PRIORITIES_KEY_RESULTS),
     slicesPerSession: read.integer(raw, 'slicesPerSession', path, defaults.slicesPerSession, CONFIG_LIMITS.slicesPerSession),
     maxOwnerDecisions: read.integer(raw, 'maxOwnerDecisions', path, defaults.maxOwnerDecisions, CONFIG_LIMITS.maxOwnerDecisions),
-    score: parseFocusScore(read, read.section(raw, 'score', path), `${path}.score`),
+    score: parsePrioritiesScore(read, read.section(raw, 'score', path), `${path}.score`),
     expedite: {
       critical: read.boolean(expedite, 'critical', `${path}.expedite`, defaults.expedite.critical),
       ownerP1: read.boolean(expedite, 'ownerP1', `${path}.expedite`, defaults.expedite.ownerP1),
     },
-    wip: {
-      mode: isWipMode(mode) ? mode : defaults.wip.mode,
-      maxInProgress: read.integer(wip, 'maxInProgress', `${path}.wip`, defaults.wip.maxInProgress, FOCUS_MAX_IN_PROGRESS),
+    startHold: {
+      mode: isWipMode(mode) ? mode : defaults.startHold.mode,
+      maxInProgress: read.integer(startHold, 'maxInProgress', `${path}.startHold`, defaults.startHold.maxInProgress, PRIORITIES_MAX_IN_PROGRESS),
     },
     allocationPolicy: isAllocationPolicy(allocationPolicy) ? allocationPolicy : 'fixed',
-    leaderWaitMinutes: read.integer(raw, 'leaderWaitMinutes', path, defaults.leaderWaitMinutes, FOCUS_LEADER_WAIT_MINUTES),
-    parkAfterDays: read.integer(raw, 'parkAfterDays', path, defaults.parkAfterDays, FOCUS_PARK_AFTER_DAYS),
-    plannedTargetPct: read.integer(raw, 'plannedTargetPct', path, defaults.plannedTargetPct, FOCUS_PERCENT),
+    leaderWaitMinutes: read.integer(raw, 'leaderWaitMinutes', path, defaults.leaderWaitMinutes, PRIORITIES_LEADER_WAIT_MINUTES),
+    parkAfterDays: read.integer(raw, 'parkAfterDays', path, defaults.parkAfterDays, PRIORITIES_PARK_AFTER_DAYS),
+    plannedTargetPct: read.integer(raw, 'plannedTargetPct', path, defaults.plannedTargetPct, PRIORITIES_PERCENT),
     improvementsDay: isWeekday(improvementsDay) ? improvementsDay : defaults.improvementsDay,
   };
 }
 
-function pickClasses(focus: FocusConfig): Pick<FocusConfig, 'classes' | 'roadmapClass' | 'maintenanceClass' | 'defaultClass' | 'allocation'> {
-  const { classes, roadmapClass, maintenanceClass, defaultClass, allocation } = focus;
+function pickClasses(priorities: PrioritiesConfig): Pick<PrioritiesConfig, 'classes' | 'roadmapClass' | 'maintenanceClass' | 'defaultClass' | 'allocation'> {
+  const { classes, roadmapClass, maintenanceClass, defaultClass, allocation } = priorities;
   return { classes, roadmapClass, maintenanceClass, defaultClass, allocation };
 }
 
-/** `focus.classes`: 1 to 12 names, each once; any bad name, an empty list or a repeat takes the default list. */
-function focusClasses(read: ConfigReader, raw: JsonRecord, path: string): readonly string[] {
-  const fallback = DEFAULT_FOCUS.classes;
+/** `priorities.classes`: 1 to 12 names, each once; any bad name, an empty list or a repeat takes the default list. */
+function priorityClasses(read: ConfigReader, raw: JsonRecord, path: string): readonly string[] {
+  const fallback = DEFAULT_PRIORITIES.classes;
   const given = raw['classes'];
-  const classes = read.stringList(raw, 'classes', path, fallback, isWorkClassName, FOCUS_MAX_CLASSES);
+  const classes = read.stringList(raw, 'classes', path, fallback, isWorkClassName, PRIORITIES_MAX_CLASSES);
   if (!Array.isArray(given) || classes === fallback) {
     return classes;
   }
   if (given.length === 0) {
-    read.report(`${path}.classes`, `expected a list of 1 to ${FOCUS_MAX_CLASSES} classes`);
+    read.report(`${path}.classes`, `expected a list of 1 to ${PRIORITIES_MAX_CLASSES} classes`);
     return fallback;
   }
   const repeated = classes.find((name, index) => classes.indexOf(name) !== index);
@@ -2365,23 +2507,23 @@ function focusClasses(read: ConfigReader, raw: JsonRecord, path: string): readon
   return classes.length === given.length ? classes : fallback;
 }
 
-/** `focus.allocation`: a share from 0 to 100 of the week's spend per class; a bad share reads as the default map. */
-function focusAllocation(read: ConfigReader, raw: JsonRecord, path: string): Readonly<Record<string, number>> {
+/** `priorities.allocation`: a share from 0 to 100 of the week's spend per class; a bad share reads as the default map. */
+function priorityAllocation(read: ConfigReader, raw: JsonRecord, path: string): Readonly<Record<string, number>> {
   const entries = Object.entries(raw);
   if (entries.length === 0) {
-    return DEFAULT_FOCUS.allocation;
+    return DEFAULT_PRIORITIES.allocation;
   }
-  const shares = entries.map(([key, value]) => [key, read.numberItem(value, `${path}.${key}`, FOCUS_PERCENT)] as const);
+  const shares = entries.map(([key, value]) => [key, read.numberItem(value, `${path}.${key}`, PRIORITIES_PERCENT)] as const);
   const valid = shares.filter((entry): entry is readonly [string, number] => entry[1] !== undefined);
-  return valid.length === shares.length ? Object.fromEntries(valid) : DEFAULT_FOCUS.allocation;
+  return valid.length === shares.length ? Object.fromEntries(valid) : DEFAULT_PRIORITIES.allocation;
 }
 
-/** `focus.score`: each part of the WSJF score within its bounds. */
-function parseFocusScore(read: ConfigReader, raw: JsonRecord, path: string): FocusScoreConfig {
-  const defaults = DEFAULT_FOCUS.score;
-  const value = (key: keyof FocusScoreConfig & string, fallback: number): number => read.number(raw, key, path, fallback, FOCUS_SCORE_VALUE);
+/** `priorities.score`: each part of the WSJF score within its bounds. */
+function parsePrioritiesScore(read: ConfigReader, raw: JsonRecord, path: string): PrioritiesScoreConfig {
+  const defaults = DEFAULT_PRIORITIES.score;
+  const value = (key: keyof PrioritiesScoreConfig & string, fallback: number): number => read.number(raw, key, path, fallback, PRIORITIES_SCORE_VALUE);
   return {
-    rankValues: focusValues(read, raw, 'rankValues', path, defaults.rankValues),
+    rankValues: priorityValues(read, raw, 'rankValues', path, defaults.rankValues),
     roadmapUnranked: value('roadmapUnranked', defaults.roadmapUnranked),
     maintenanceValue: value('maintenanceValue', defaults.maintenanceValue),
     maintenanceBug: value('maintenanceBug', defaults.maintenanceBug),
@@ -2389,11 +2531,11 @@ function parseFocusScore(read: ConfigReader, raw: JsonRecord, path: string): Foc
     improvementsValue: value('improvementsValue', defaults.improvementsValue),
     overdueValue: value('overdueValue', defaults.overdueValue),
     dueSoonValue: value('dueSoonValue', defaults.dueSoonValue),
-    dueSoonDays: read.integer(raw, 'dueSoonDays', path, defaults.dueSoonDays, FOCUS_DUE_SOON_DAYS),
-    unblocksShare: read.number(raw, 'unblocksShare', path, defaults.unblocksShare, FOCUS_UNBLOCKS_SHARE),
-    ownerOrderValues: focusValues(read, raw, 'ownerOrderValues', path, defaults.ownerOrderValues),
-    defaultSizePct: read.number(raw, 'defaultSizePct', path, defaults.defaultSizePct, FOCUS_SIZE_PCT),
-    minSizePct: read.number(raw, 'minSizePct', path, defaults.minSizePct, FOCUS_SIZE_PCT),
+    dueSoonDays: read.integer(raw, 'dueSoonDays', path, defaults.dueSoonDays, PRIORITIES_DUE_SOON_DAYS),
+    unblocksShare: read.number(raw, 'unblocksShare', path, defaults.unblocksShare, PRIORITIES_UNBLOCKS_SHARE),
+    ownerOrderValues: priorityValues(read, raw, 'ownerOrderValues', path, defaults.ownerOrderValues),
+    defaultSizePct: read.number(raw, 'defaultSizePct', path, defaults.defaultSizePct, PRIORITIES_SIZE_PCT),
+    minSizePct: read.number(raw, 'minSizePct', path, defaults.minSizePct, PRIORITIES_SIZE_PCT),
   };
 }
 
@@ -2401,14 +2543,14 @@ function parseFocusScore(read: ConfigReader, raw: JsonRecord, path: string): Foc
  * A list of 1 to 20 values from 0 to 1000, read by position (rank 1, rank 2 or p1, p2), so a bad item takes the
  * default list instead of moving the items after it up a place.
  */
-function focusValues(read: ConfigReader, raw: JsonRecord, key: string, path: string, fallback: readonly number[]): readonly number[] {
+function priorityValues(read: ConfigReader, raw: JsonRecord, key: string, path: string, fallback: readonly number[]): readonly number[] {
   const given = raw[key];
-  const values = read.list(raw, key, path, fallback, (item, itemPath) => read.numberItem(item, itemPath, FOCUS_SCORE_VALUE), FOCUS_MAX_VALUES);
+  const values = read.list(raw, key, path, fallback, (item, itemPath) => read.numberItem(item, itemPath, PRIORITIES_SCORE_VALUE), PRIORITIES_MAX_VALUES);
   if (!Array.isArray(given) || values === fallback) {
     return values;
   }
   if (given.length === 0) {
-    read.report(`${path}.${key}`, `expected a list of 1 to ${FOCUS_MAX_VALUES} numbers`);
+    read.report(`${path}.${key}`, `expected a list of 1 to ${PRIORITIES_MAX_VALUES} numbers`);
     return fallback;
   }
   return values.length === given.length ? values : fallback;
@@ -2484,6 +2626,7 @@ function parseSecretGuard(read: ConfigReader, raw: JsonRecord): SecretGuardConfi
     envNames: read.stringList(raw, 'envNames', path, defaults.envNames, shortLine(secretEnvNames.maxLength, keepablePattern('keep a variable printable')), secretEnvNames.maxItems),
     commands: read.stringList(raw, 'commands', path, defaults.commands, shortLine(secretCommands.maxLength, keepablePattern('let a command print')), secretCommands.maxItems),
     redact: read.boolean(raw, 'redact', path, defaults.redact),
+    fixtureSkip: read.boolean(raw, 'fixtureSkip', path, defaults.fixtureSkip),
   };
 }
 
@@ -2587,6 +2730,7 @@ function parseCommits(read: ConfigReader, raw: JsonRecord): CommitsConfig {
   const path = 'commits';
   const defaults = DEFAULT_COMMITS;
   const gate = read.string(raw, 'gate', path, defaults.gate, (value) => (isCommitGate(value) ? undefined : 'expected off, warn or refuse'));
+  const coAuthor = read.string(raw, 'coAuthor', path, defaults.coAuthor, (value) => (isCoAuthorChoice(value) ? undefined : 'expected keep or drop'));
   return {
     maxLines: read.integer(raw, 'maxLines', path, defaults.maxLines, CONFIG_LIMITS.commitMaxLines),
     maxFiles: read.integer(raw, 'maxFiles', path, defaults.maxFiles, CONFIG_LIMITS.commitMaxFiles),
@@ -2609,6 +2753,7 @@ function parseCommits(read: ConfigReader, raw: JsonRecord): CommitsConfig {
     ),
     gate: isCommitGate(gate) ? gate : defaults.gate,
     stamp: read.boolean(raw, 'stamp', path, defaults.stamp),
+    coAuthor: isCoAuthorChoice(coAuthor) ? coAuthor : defaults.coAuthor,
   };
 }
 
@@ -2639,7 +2784,24 @@ function autoRestartIn(read: ConfigReader, raw: JsonRecord, path: string, fallba
   return fallback;
 }
 
-function parseRefresh(read: ConfigReader, raw: JsonRecord): RefreshConfig {
+/** `refresh.sessionContextTokens`: a limit for each session named; one for no session or out of bounds is left out. */
+function sessionContextTokensIn(read: ConfigReader, raw: JsonRecord, path: string, sessions: readonly string[]): Record<string, number> {
+  const limits: Record<string, number> = {};
+  for (const [id, value] of Object.entries(read.section(raw, 'sessionContextTokens', path))) {
+    const itemPath = `${path}.sessionContextTokens.${id}`;
+    if (!sessions.includes(id)) {
+      read.report(itemPath, 'is not one of the sessions');
+      continue;
+    }
+    const tokens = read.integerItem(value, itemPath, REFRESH_TOKENS);
+    if (tokens !== undefined) {
+      limits[id] = tokens;
+    }
+  }
+  return limits;
+}
+
+function parseRefresh(read: ConfigReader, raw: JsonRecord, sessions: readonly string[]): RefreshConfig {
   const path = 'refresh';
   const defaults = DEFAULT_REFRESH;
   const handoverDir = read.optionalString(raw, 'handoverDir', path);
@@ -2647,6 +2809,7 @@ function parseRefresh(read: ConfigReader, raw: JsonRecord): RefreshConfig {
   return {
     enabled: read.boolean(raw, 'enabled', path, defaults.enabled),
     contextTokens: read.integer(raw, 'contextTokens', path, defaults.contextTokens, REFRESH_TOKENS),
+    sessionContextTokens: sessionContextTokensIn(read, raw, path, sessions),
     everyTasks: read.integer(raw, 'everyTasks', path, defaults.everyTasks, REFRESH_TASKS),
     everyTasksMinTokens: read.integer(raw, 'everyTasksMinTokens', path, defaults.everyTasksMinTokens, REFRESH_TOKENS),
     tabTitle: read.boolean(raw, 'tabTitle', path, defaults.tabTitle),

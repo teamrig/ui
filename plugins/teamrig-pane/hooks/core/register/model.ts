@@ -1,6 +1,7 @@
 // Copied from teamrig's src/register/model.ts by scripts/sync-core.ts: change it there, then run the sync.
 import { isNonNegativeInteger } from '../core/guards.ts';
 import { ID_PATTERN } from '../core/ids.ts';
+import type { Task } from './fold.ts';
 
 /**
  * Task states. The first four are active: the task still needs its owner. `verifying` is a change that has
@@ -111,7 +112,12 @@ export const ISSUE_LATER_REF_PREFIX = 'issue later: ';
  * NO-ISSUE on it until its issue is linked, and the migrate role's holder may link it.
  */
 export function hasIssueOrReason(ref: string | null): boolean {
-  return isIssueRef(ref) || (ref !== null && ref.startsWith(LOCAL_REF_PREFIX));
+  return isIssueRef(ref) || isLocalRef(ref);
+}
+
+/** Whether a task's ref keeps it off GitHub (`local: <why>`), a mark only its owner or a leader lifts. */
+export function isLocalRef(ref: string | null): boolean {
+  return ref !== null && ref.startsWith(LOCAL_REF_PREFIX);
 }
 
 /**
@@ -136,13 +142,21 @@ export function priorityText(priority: number): string {
 
 /**
  * How a work class is spelled (`Roadmap`, `Tech debt`; T2076): a letter, then up to 31 letters, digits, spaces, `_` or
- * `-`. Kept here so the register's parse and the config's `focus.classes` share it.
+ * `-`. Kept here so the register's parse and the config's `priorities.classes` share it.
  */
 export const WORK_CLASS_NAME = /^[A-Za-z][A-Za-z0-9 _-]{0,31}$/;
 
 /** Whether a priority is at the top: `p1`, or a `p0` or blocker above it, so an urgent task never falls out of a top count. */
 export function isTopPriority(priority: number): boolean {
   return priority <= 1;
+}
+
+/**
+ * True when the task is a feature (T5201) rather than work of its own. It sits here, apart from feature.ts and the
+ * wait reads that module loads, so the issue pushes a guard's start reaches through the plugin API stay light (T6807).
+ */
+export function isFeature(task: Pick<Task, 'level'>): boolean {
+  return task.level === 'feature';
 }
 
 /** Task ids are `T` and a positive integer, allocated in order by the register. */

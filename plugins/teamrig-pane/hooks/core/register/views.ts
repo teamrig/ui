@@ -6,9 +6,8 @@ import { isTaskPrep, type ItemType, type RegisterEvent, type TaskPrep } from './
 import { shortSha256, type HandStepAudit, type RunFiles } from './hand-step.ts';
 import { itemTypeOf } from './item-types.ts';
 import { DEFAULT_LEVEL_NAMES, levelLabel, type LevelNames } from './level-names.ts';
-import { isFeature } from './feature.ts';
 import type { ApprovalAnswer, Task } from './fold.ts';
-import { ACTIVE_STATUSES, GITHUB_SOURCE, priorityText, type TaskStatus } from './model.ts';
+import { ACTIVE_STATUSES, GITHUB_SOURCE, isFeature, priorityText, type TaskStatus } from './model.ts';
 import { isUntriaged, type Leaders } from './park.ts';
 import { reviewLines, reviewPartNames } from './review.ts';
 import { decidingKey, planOrder, type RankedPlace, type TaskTree, type Unblocks, type WaitingOnYou } from './tree.ts';
@@ -295,6 +294,9 @@ export function formatTask(task: Task, team: string | undefined, tree: TaskTree,
   if (task.prepares !== null) {
     parts.push(`prepares ${prepText(task.prepares)}`);
   }
+  if (task.designFile !== null) {
+    parts.push(`design file ${task.designFile}`);
+  }
   return `${parts.join(', ')} | ${task.title}${statusNote(task, tree)}${neededByText(task, tree)}`;
 }
 
@@ -350,7 +352,7 @@ function changeText(name: string, value: unknown, zone: TimeZone): string {
   if (name === 'size') {
     return typeof value === 'number' ? sizeText(value) : 'none';
   }
-  if (name === 'workClass' || name === 'level') {
+  if (name === 'workClass' || name === 'level' || name === 'designFile') {
     return typeof value === 'string' ? value : 'none';
   }
   if (name === 'prepares') {

@@ -136,6 +136,26 @@ export interface HostDenyRules {
   addTo(userHome: string): string;
   /** What the person does to add these lines to `file`, with the lines as they paste them, in one line of text. */
   howToAdd(file: string, lines: readonly string[]): string;
+  /**
+   * The rules in one file's text that stop or ask before a shell line starting with `program`, in file order, none
+   * when no rule reaches it; a problem, never quoting the text, when the host could not read it. Present on a host
+   * whose such rules sit in any file `places` names, not only in its rules document, so the core reads every one of
+   * them through it in place of `HostPermissions.blockRules` (T6903). Added in plugin API 2.x as optional.
+   */
+  readonly blockRules?: (text: string, program: string) => PermissionsAnswer<readonly HostBlockRule[]>;
+}
+
+/**
+ * A rule in the host's settings that stops, or asks before, a shell line starting with a program: what makes a
+ * session's teamrig commands stall although teamrig's own lines and allow rules are in (T6902).
+ */
+export interface HostBlockRule {
+  /** The setting it sits in, as a person looks it up in the host's settings. */
+  readonly setting: string;
+  /** The rule as the file holds it, so the person can find and remove it. */
+  readonly rule: string;
+  /** deny: the host refuses the call; ask: it prompts first; soft-deny: its automatic approval reads the rule as a reason to stop. */
+  readonly effect: 'deny' | 'ask' | 'soft-deny';
 }
 
 /**
@@ -150,8 +170,8 @@ export interface HostPermissions {
   readonly allowSetting: string;
   readonly denySetting: string;
   read(settings: JsonRecord): PermissionsReading;
-  /** The deny lines that keep a session's tools off the credential homes of this platform. */
-  denyLines(platform: NodeJS.Platform): readonly string[];
+  /** The deny lines that keep a session's tools off the credential homes of this platform and `userHome`. */
+  denyLines(platform: NodeJS.Platform, userHome: string): readonly string[];
   /** Where a session's deny rules are, read for the deny lines it lacks. */
   readonly denyRules: HostDenyRules;
   /** The settings with this allow list in place of the one they hold, every other setting as it was. */
@@ -175,4 +195,12 @@ export interface HostPermissions {
   readonly programPins: HostProgramPins | undefined;
   /** The other files that can turn prompts off; undefined on a host whose rules file holds that setting (`read`'s `bypass`). */
   readonly bypassFiles: HostBypassFiles | undefined;
+  /**
+   * The rules in these settings that stop or ask before a shell line starting with `program` runs, in file order, none
+   * when no rule reaches it: a rule on the program or one of its subcommands, one on every command of a shell tool, and
+   * a prose rule the host's automatic approval reads that names the program. Doctor, `check` and the session start
+   * name each with its setting (T6902). Added in plugin API 2.x as optional, so an adapter built before it still
+   * loads; there the core says the host cannot tell.
+   */
+  readonly blockRules?: (settings: JsonRecord, program: string) => readonly HostBlockRule[];
 }

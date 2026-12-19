@@ -1,5 +1,5 @@
 // Copied from teamrig's src/register/wip.ts by scripts/sync-core.ts: change it there, then run the sync.
-import type { FocusConfig } from '../config/types.ts';
+import type { PrioritiesConfig } from '../config/types.ts';
 import { canMove } from './can-move.ts';
 import type { Task } from './fold.ts';
 import { classOf, prepStanding, type SlicedGoal } from './focus.ts';
@@ -10,10 +10,10 @@ import type { WaitContext } from './waits.ts';
 /**
  * The WIP rule (T2076): a session finishes what the team ranked first before it opens more. A start of anything but
  * Roadmap or Maintenance work is held while its owner holds Roadmap work that can move, or once its class has spent
- * its share of the week: under `focus.allocationPolicy` `work-conserving` (#2769) only while its owner holds work of a
+ * its share of the week: under `priorities.allocationPolicy` `work-conserving` (#2769) only while its owner holds work of a
  * class under its share that can move, as a session with nothing else to do would idle on a plan for the week; under
- * `fixed` until the week resets. Any start is held past `focus.wip.maxInProgress`, as work spread over many tasks
- * finishes none of them.
+ * `fixed` until the week resets. The share holds no task another session waits on (T6455). Any start is held past
+ * `priorities.startHold.maxInProgress`, as work spread over many tasks finishes none of them.
  */
 
 /** How many tasks a hold names before it counts the rest. */
@@ -29,8 +29,8 @@ const ONE_COMMIT_WAY = 'or, for a one-commit fix, start it with --one-commit';
  */
 const NOT_A_START: readonly TaskStatus[] = ['in-progress', 'verifying', 'done'];
 
-/** The part of the `focus` config the rule reads. */
-export type WipFocus = Pick<FocusConfig, 'roadmapClass' | 'maintenanceClass' | 'defaultClass' | 'expedite' | 'wip' | 'allocation' | 'allocationPolicy'>;
+/** The part of the `priorities` config the rule reads. */
+export type WipFocus = Pick<PrioritiesConfig, 'roadmapClass' | 'maintenanceClass' | 'defaultClass' | 'expedite' | 'startHold' | 'allocation' | 'allocationPolicy'>;
 
 /** The status change the rule judges: the task as it stands, the status asked for, and whether `--one-commit` came with it. */
 export interface WipStart {
@@ -39,6 +39,12 @@ export interface WipStart {
   readonly oneCommit?: boolean;
   /** The classes that have spent their share of the week (budget/class-spend.ts); none given holds nothing for it. */
   readonly spentClasses?: ReadonlySet<string>;
+  /**
+   * The ids no budget hold keeps waiting (waited-on.ts budgetExemptTasks): an answer someone waits on (T6455), an
+   * exempted task and an outside pull request's work (T7170) are never held for budget (core rule 8), so such a task
+   * skips the class-share hold. None given: no task counts as exempt.
+   */
+  readonly budgetExempt?: ReadonlySet<string>;
   /**
    * The goal records of the team's tree, read for a prep marker (T2453): a task that prepares a ranked goal's open or
    * next slice skips the two class holds. None given: no marker counts, and the task is held as any other.
@@ -81,12 +87,12 @@ function underShare(others: readonly Task[], spentClasses: ReadonlySet<string>, 
  */
 function spentHold(task: Task, workClass: string, others: readonly Task[], spentClasses: ReadonlySet<string>, context: WaitContext, focus: WipFocus): string | undefined {
   if (focus.allocationPolicy === 'fixed' || focus.allocation[workClass] === 0) {
-    return `${task.id} is ${workClass} work and ${workClass} has spent its share of the week [focus.allocation]: it waits for the week's reset, ${ONE_COMMIT_WAY}`;
+    return `${task.id} is ${workClass} work and ${workClass} has spent its share of the week [priorities.allocation]: it waits for the week's reset, ${ONE_COMMIT_WAY}`;
   }
   const first = underShare(others, spentClasses, context, focus);
   return first.length === 0
     ? undefined
-    : `${task.id} is ${workClass} work and ${workClass} has spent its share of the week, and ${task.owner} holds work under its class's share that can move: ${namedIds(first, (held) => `${held.id} (${classOf(held, focus)})`)}; work that first [focus.allocationPolicy], ${ONE_COMMIT_WAY}`;
+    : `${task.id} is ${workClass} work and ${workClass} has spent its share of the week, and ${task.owner} holds work under its class's share that can move: ${namedIds(first, (held) => `${held.id} (${classOf(held, focus)})`)}; work that first [priorities.allocationPolicy], ${ONE_COMMIT_WAY}`;
 }
 
 /**
@@ -95,27 +101,29 @@ function spentHold(task: Task, workClass: string, others: readonly Task[], spent
  * owner sets its status, so a reopen here is always the session's own. `--one-commit` is the way past for a small fix.
  * Near-term prep (a design, study or prep plan for a ranked goal's open or next slice) runs now, ahead of its turn
  * (T2453), so it skips the class holds; it still counts against the cap, as it is started work like any other.
+ * A budget-exempt task skips only the class-share hold: that hold is budget, the others are order and focus.
  */
-export function wipHold({ task, status, oneCommit, spentClasses, goals }: WipStart, tasks: Iterable<Task>, context: WaitContext, focus: WipFocus, ownerSource: string): string | undefined {
+export function wipHold({ task, status, oneCommit, spentClasses, budgetExempt, goals }: WipStart, tasks: Iterable<Task>, context: WaitContext, focus: WipFocus, ownerSource: string): string | undefined {
   const workClass = classOf(task, focus);
-  if (focus.wip.mode === 'off' || status !== 'in-progress' || NOT_A_START.includes(task.status) || oneCommit === true || isExempt(task, workClass, focus, ownerSource)) {
+  if (focus.startHold.mode === 'off' || status !== 'in-progress' || NOT_A_START.includes(task.status) || oneCommit === true || isExempt(task, workClass, focus, ownerSource)) {
     return undefined;
   }
   const others = [...tasks].filter((held) => held.owner === task.owner && held.id !== task.id);
   const nearPrep = goals !== undefined && prepStanding(task, goals) === 'near';
   if (!nearPrep && workClass !== focus.roadmapClass && workClass !== focus.maintenanceClass) {
-    const spent = spentClasses !== undefined && spentClasses.has(workClass) ? spentHold(task, workClass, others, spentClasses, context, focus) : undefined;
+    const shareHolds = spentClasses !== undefined && spentClasses.has(workClass) && budgetExempt?.has(task.id) !== true;
+    const spent = shareHolds ? spentHold(task, workClass, others, spentClasses, context, focus) : undefined;
     if (spent !== undefined) {
       return spent;
     }
     const first = others.filter((held) => classOf(held, focus) === focus.roadmapClass && movesNow(held, context));
     if (first.length > 0) {
-      return `${task.id} is ${workClass} work and ${task.owner} holds ${focus.roadmapClass} work that can move: ${namedIds(first)}; work that first [focus.wip], ${ONE_COMMIT_WAY}`;
+      return `${task.id} is ${workClass} work and ${task.owner} holds ${focus.roadmapClass} work that can move: ${namedIds(first)}; work that first [priorities.startHold], ${ONE_COMMIT_WAY}`;
     }
   }
   const started = others.filter((held) => held.status === 'in-progress');
-  const max = focus.wip.maxInProgress;
+  const max = focus.startHold.maxInProgress;
   return started.length < max
     ? undefined
-    : `${task.owner} already has ${started.length} tasks in progress, at the limit of ${max} [focus.wip.maxInProgress]: finish ${namedIds(started)} or put one back (--status open) before ${task.id}, ${ONE_COMMIT_WAY}`;
+    : `${task.owner} already has ${started.length} tasks in progress, at the limit of ${max} [priorities.startHold.maxInProgress]: finish ${namedIds(started)} or put one back (--status open) before ${task.id}, ${ONE_COMMIT_WAY}`;
 }

@@ -179,7 +179,7 @@ export function ageWords(ms: number): string {
 }
 
 /**
- * `bug` or `critical bug`: what the item is past a plain task, as teamrig's rows say it (register/views.ts rowHead);
+ * `bug`, `critical bug` or `design`: what the item is past a plain task, as teamrig's rows say it (register/views.ts rowHead);
  * null for a task, and for one no one typed, which reads as a task.
  */
 export function typeWords(task: Pick<TaskRow, 'type' | 'critical'>): string | null {

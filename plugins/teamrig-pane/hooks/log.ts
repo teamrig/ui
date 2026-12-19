@@ -13,9 +13,9 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 export const STATUS_CONTRACT_MATCHES: Same<TaskStatus, ReadStatus> = true
 // The same for what a waiting task waits for.
 export const WAIT_CONTRACT_MATCHES: Same<WaitRow, WaitReason> = true
-// The same for an item's type (a task or a bug).
+// The same for an item's type (a task, a bug or a design).
 export const ITEM_TYPE_CONTRACT_MATCHES: Same<TaskRow['type'], Task['type']> = true
-// The same for the `focus` keys a ranking reads.
+// The same for the `priorities` keys a ranking reads.
 export const FOCUS_CONTRACT_MATCHES: Same<RankFocus, RankingFocus> = true
 // The same for the lead's answer to an approval wait and the owner's decision on a card, which say whether a
 // waiting task can move (core register/can-move.ts).
