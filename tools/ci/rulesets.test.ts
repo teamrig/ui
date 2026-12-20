@@ -71,12 +71,12 @@ describe('rulesets for main', () => {
     assert.deepEqual(review['bypass_actors'], [{ actor_id: ADMIN_ROLE, actor_type: 'RepositoryRole', bypass_mode: 'pull_request' }]);
   });
 
-  it("CODEOWNERS makes the repository's owner the code owner of every path", () => {
-    const repository = stringField(readRecord('plugins/teamrig-ui/.claude-plugin/plugin.json'), 'repository') ?? '';
-    // Any repository name: the GitHub repository keeps teamrig-pane's name until it is renamed apart from the plugin.
-    const owner = /^https:\/\/github\.com\/([^/]+)\/[^/]+$/.exec(repository)?.[1];
-    assert.ok(owner !== undefined, `plugin.json names this repository: ${repository}`);
+  it("CODEOWNERS makes the maintainer, plugin.json's author, the code owner of every path", () => {
+    // The author, not the repository's owner: since the move to the teamrig organization (T6212) the owner is an
+    // organization, which CODEOWNERS cannot name bare (only a user or an @org/team), and the maintainer reviews.
+    const maintainer = stringField(recordField(readRecord('plugins/teamrig-ui/.claude-plugin/plugin.json'), 'author') ?? {}, 'name');
+    assert.ok(maintainer !== undefined, "plugin.json names the plugin's author");
     const owners = read('.github/CODEOWNERS').split(/\r?\n/).filter((line) => line !== '' && !line.startsWith('#'));
-    assert.deepEqual(owners, [`* @${owner}`]);
+    assert.deepEqual(owners, [`* @${maintainer}`]);
   });
 });
