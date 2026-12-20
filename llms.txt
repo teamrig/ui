@@ -4,12 +4,12 @@
 
 ## Guide
 
-- [teamrig-ui guide](https://github.com/GeneralA6/teamrig-pane/blob/main/plugins/teamrig-ui/skills/teamrig-ui-guide/SKILL.md): start here: requirements, install, the /teamrig-ui command, keys, the banner of the current task above the prompt, the Tasks view and its setup steps in a project teamrig is not set up for, its status bar, a task's card and its page with back and forward, a reference file's page, search, the archive of finished tasks a week at a time, the Changes view, each file's diff and a search of the files, the Log view of each conversation of the team's sessions, titled by its task, and a search of them, the Inbox view of the session's inbox lines, the Teams tab of the tree of teams the session's team is in, the pane's own session marked and each role in a colour of its own, each session's cards waiting on the owner and its Meet press, each session's card with its task counts and a search of the sessions, the Meetings view of the team's booked meetings, each one's card and its start press, how it relates to teamrig
-- [Reference](https://github.com/GeneralA6/teamrig-pane/blob/main/plugins/teamrig-ui/skills/teamrig-ui-guide/reference.md): where it finds the register, its settings, each WARN line with its fix, its limits
+- [teamrig-ui guide](https://github.com/teamrig/ui/blob/main/plugins/teamrig-ui/skills/teamrig-ui-guide/SKILL.md): start here: requirements, install, the /teamrig-ui command, keys, the banner of the current task above the prompt, the Tasks view and its setup steps in a project teamrig is not set up for, its status bar, a task's card and its page with back and forward, a reference file's page, search, the archive of finished tasks a week at a time, the Changes view, each file's diff and a search of the files, the Log view of each conversation of the team's sessions, titled by its task, and a search of them, the Inbox view of the session's inbox lines, the Teams tab of the tree of teams the session's team is in, the pane's own session marked and each role in a colour of its own, each session's cards waiting on the owner and its Meet press, each session's card with its task counts and a search of the sessions, the Meetings view of the team's booked meetings, each one's card and its start press, how it relates to teamrig
+- [Reference](https://github.com/teamrig/ui/blob/main/plugins/teamrig-ui/skills/teamrig-ui-guide/reference.md): where it finds the register, its settings, each WARN line with its fix, its limits
 
 ## Design
 
-- [Plugin README](https://github.com/GeneralA6/teamrig-pane/blob/main/plugins/teamrig-ui/README.md): every view, key and limit, and how the pane copies teamrig's reader
+- [Plugin README](https://github.com/teamrig/ui/blob/main/plugins/teamrig-ui/README.md): every view, key and limit, and how the pane copies teamrig's reader
 
 ## Optional
 
