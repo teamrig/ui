@@ -1,0 +1,45 @@
+name: Feature request
+description: A new capability, or a change in what the teamrig-ui pane shows or how it behaves.
+title: "<area>: <the capability>"
+labels: [feature]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read the guide first: https://github.com/teamrig/teamrig/blob/main/docs/issues-and-pull-requests.md
+        A feature request waits for triage: it becomes a task teamrig tracks once a maintainer takes it on and labels it `teamrig`. Each section then becomes part of that task.
+  - type: textarea
+    id: tldr
+    attributes:
+      label: TL;DR
+      description: What this issue is about, in one or two short sentences of plain words.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you cannot do today, or what costs too much, with an example.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What the pane should do, as you would use it.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways you considered or use today, if any.
+    validations:
+      required: false
+  - type: textarea
+    id: risks
+    attributes:
+      label: Risks
+      description: What could go wrong (a break for someone relying on today's behaviour, a security or data risk, a cost, a migration) and how each is softened, or "none foreseen" and why.
+    validations:
+      required: true

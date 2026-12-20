@@ -1,0 +1,71 @@
+name: Design
+description: Maintainers only. Talk about how something should work, before anyone builds it. Not work to take until it is agreed.
+title: "<area>: <the question>"
+labels: [design]
+body:
+  - type: markdown
+    attributes:
+      value: "A maintainer opens a design issue; to raise a question of how something should work, open a Feature request. A design issue is for talk: anyone, and the agent working for them, may comment with their reasons. No one claims it, and no code or pull request comes, until the maintainer marks it agreed. Never post a secret, token, key, private path, host name, e-mail address or private log here. A security hole goes through a [private report](https://github.com/teamrig/ui/security/advisories/new), never an issue."
+  - type: textarea
+    id: tldr
+    attributes:
+      label: TL;DR
+      description: What this issue is about, in one or two short sentences of plain words.
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What to decide, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What exists today, and why it needs a decision now.
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options
+      description: The ways you see, each with what it costs and what it gives up.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The option you would pick, and why.
+    validations:
+      required: false
+  - type: textarea
+    id: delivery
+    attributes:
+      label: Delivery plan
+      description: How the proposal is built. Milestones in order, each shipping working value early, with its deliverable, what done means and the live proof that shows it; the tasks and sub-tasks under each, their order, what each waits on and a rough size. Leave it empty when the design has nothing to build.
+    validations:
+      required: false
+  - type: textarea
+    id: risks
+    attributes:
+      label: Risks
+      description: What could go wrong (a break for someone relying on today's behaviour, a security or data risk, a cost, a migration) for each option and each milestone, and how each is softened, or "none foreseen" and why.
+    validations:
+      required: true
+  - type: textarea
+    id: pitfalls
+    attributes:
+      label: Pitfalls
+      description: Traps a builder or a user falls into, each with the test or check that catches it.
+    validations:
+      required: false
+  - type: textarea
+    id: performance
+    attributes:
+      label: Performance
+      description: The expected cost in time, memory, CPU, tokens and network for each option and milestone, the limits it must stay under, and how each is measured (a check or a live reading). Leave it empty when the design runs no code.
+    validations:
+      required: false
