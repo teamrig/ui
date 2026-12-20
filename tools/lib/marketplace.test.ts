@@ -31,7 +31,7 @@ describe('the marketplace catalog this repo ships', () => {
   it('installs the pane from the release branch, so unreleased commits on main never reach a user (T4363)', () => {
     assert.deepEqual(sourceOf(NEW_NAME), {
       source: 'git-subdir',
-      url: 'https://github.com/teamrig/teamrig-pane.git',
+      url: 'https://github.com/teamrig/ui.git',
       path: SOURCE_DIR,
       ref: 'release',
     });
@@ -40,7 +40,7 @@ describe('the marketplace catalog this repo ships', () => {
   it('keeps the old name installable from its generated copy, so an install made before the rename keeps loading (T2780)', () => {
     assert.deepEqual(sourceOf(OLD_NAME), {
       source: 'git-subdir',
-      url: 'https://github.com/teamrig/teamrig-pane.git',
+      url: 'https://github.com/teamrig/ui.git',
       path: COPY_DIR,
       ref: 'release',
     });
