@@ -26,7 +26,7 @@
     "pane-test": "claude plugin test plugins/teamrig-ui"
   },
   "devDependencies": {
-    "@types/node": "22.20.3",
+    "@types/node": "22.20.7",
     "typescript": "5.9.3"
   }
 }
