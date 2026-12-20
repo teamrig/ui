@@ -9,7 +9,7 @@
       "name": "teamrig-ui",
       "source": {
         "source": "git-subdir",
-        "url": "https://github.com/teamrig/teamrig-pane.git",
+        "url": "https://github.com/teamrig/ui.git",
         "path": "plugins/teamrig-ui",
         "ref": "release"
       },
@@ -19,7 +19,7 @@
       "name": "teamrig-pane",
       "source": {
         "source": "git-subdir",
-        "url": "https://github.com/teamrig/teamrig-pane.git",
+        "url": "https://github.com/teamrig/ui.git",
         "path": "plugins/teamrig-pane",
         "ref": "release"
       },
