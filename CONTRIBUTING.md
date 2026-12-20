@@ -38,7 +38,7 @@ the rules that apply on every turn, and the project skills in `.claude/skills/` 
 teamrig-ui is licensed under the [Apache License 2.0](LICENSE), and the agreement does not change that. Before a
 pull request is merged, its author signs the teamrig Individual Contributor License Agreement, which grants the
 maintainer the rights to use the contribution in the teamrig projects. One agreement covers both teamrig/teamrig and
-teamrig/teamrig-pane.
+teamrig/ui.
 
 You sign once, in the browser. On your first pull request the `license/cla` check stays pending and a comment links
 to the agreement; read it, sign in with the GitHub account that made the commits, and the check passes on this and

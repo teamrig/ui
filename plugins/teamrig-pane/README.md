@@ -3,7 +3,7 @@
 Install it from a session. It needs Claude Code 2.1.295 or later, the oldest it is tested on, and says so on
 an older one:
 
-    /plugin install teamrig-ui --marketplace GeneralA6/teamrig-pane
+    /plugin install teamrig-ui --marketplace teamrig/ui
 
 Docks the session's tasks from teamrig's task register (its tasks folder: `events.jsonl`, with the
 `inbox-marks.jsonl` that `teamrig inbox read` writes, the `goals.jsonl` that ranks the plan and the `usage/tasks.week.json` that sizes

@@ -13,7 +13,7 @@ the files you changed with one press. Part of [teamrig](https://github.com/Gener
 ## Get started
 
 ```sh
-claude plugin marketplace add GeneralA6/teamrig-pane
+claude plugin marketplace add teamrig/ui
 claude plugin install teamrig-ui@teamrig-pane
 ```
 

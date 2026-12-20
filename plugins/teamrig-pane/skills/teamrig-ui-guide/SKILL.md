@@ -42,7 +42,7 @@ then restart or resume the session. No other setting is needed.
 ## Install and update
 
 ```sh
-claude plugin marketplace add GeneralA6/teamrig-pane
+claude plugin marketplace add teamrig/ui
 claude plugin install teamrig-ui@teamrig-pane
 ```
 
