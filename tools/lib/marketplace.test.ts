@@ -48,14 +48,14 @@ describe('the marketplace catalog this repo ships', () => {
 
   // Claude Code keys a marketplace by the catalog's name when it is added, and keeps that key for good. Renamed with
   // the plugin (T2780), a fresh `marketplace add` was keyed teamrig-ui, and every published `@teamrig-pane` line,
-  // teamrig's README among them, failed. The catalog keeps the repo's name; it changes only with the repo.
-  it('is named after the repo, and every install line in the docs names that marketplace and a plugin it lists', () => {
+  // teamrig's README among them, failed. The catalog keeps the old name even once the repo was renamed teamrig/ui
+  // (T6212): renaming the key means migrating every install, which T6494 plans.
+  it('keeps the old name as the install key, and every install line in the docs names that marketplace and a plugin it lists', () => {
     const catalog: unknown = JSON.parse(text);
     const name = isRecord(catalog) ? catalog['name'] : undefined;
     const listed = readCatalogNames(catalog);
     const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
-    const [, repo] = /claude plugin marketplace add [\w-]+\/([\w-]+)/.exec(read('README.md')) ?? [];
-    assert.equal(name, repo);
+    assert.equal(name, OLD_NAME);
     const docs = ['README.md', 'llms.txt', 'plugins/teamrig-ui/README.md', 'plugins/teamrig-ui/skills/teamrig-ui-guide/SKILL.md'];
     // The pane's lines only, under either name: the docs also quote teamrig's own (`teamrig@teamrig`).
     const pane = new Set<string>([OLD_NAME, NEW_NAME]);
