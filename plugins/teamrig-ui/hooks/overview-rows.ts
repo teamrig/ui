@@ -5,11 +5,14 @@
 // own decisions, and the leaders' calls: first those on what the owner set (`!`), then priority, dates, budget and
 // scope, each with its glyph, served order kept inside each; the leaders' approvals, many and routine, folded to one
 // row a press opens to the list. Every call says who, when, the task, what changed from → to, why (`why: none given` in the warning colour when the call gave none, so a
-// missing why is seen) and what the task is now. Pure.
-import type { CallCategory, CallChange, CallRow, OverviewView, OverviewWindow, Snapshot, TaskStatus } from '../types'
+// missing why is seen) and what the task is now. The leaders' budget holds on sessions (`teamrig budget cut`, `cut
+// --stop`, `lift`) follow the listed calls, before the approvals' row, marked `$` like a budget call: who gave it,
+// when, the session (or a sub-lead's group), what it does until when, and why. Pure.
+import type { CallCategory, CallChange, CallRow, HoldRow, OverviewView, OverviewWindow, Snapshot, TaskStatus } from '../types'
 import { FOLDED_MARK, OPEN_MARK, SEPARATOR, single, type Block, type Row, type Span } from './rows'
+import { weekPct } from './team-rows'
 import type { Tone } from './tone'
-import { callsIn, WINDOWS, windowStart } from './overview-window'
+import { callsIn, holdsIn, WINDOWS, windowStart } from './overview-window'
 import { momentWords, type Clock } from './zone'
 
 /** The Overview tab's view name, which leads each of its block keys. */
@@ -111,8 +114,33 @@ function whatWords(call: CallRow): string {
 }
 
 /** The why line: the note quoted, or `why: none given` in the warning colour. */
-function whySpan(call: CallRow): Span {
-  return call.why === null ? { text: 'why: none given', color: 'warning' } : { text: `why: "${call.why}"`, dim: true }
+function whySpan(why: string | null): Span {
+  return why === null ? { text: 'why: none given', color: 'warning' } : { text: `why: "${why}"`, dim: true }
+}
+
+/** What a hold does: `budget cut until 18:00 UTC`; a lift also its part of its parent's daily budget and the week's use it stops at. */
+export function holdWords(hold: HoldRow, clock: Clock): string {
+  const lift = hold.partPct === null || hold.stopPct === null ? '' : ` to ${weekPct(hold.partPct)} of its parent's daily budget, stopping at ${weekPct(hold.stopPct)} of the week,`
+  return `budget ${hold.kind}${lift} until ${momentWords(hold.endsAt, clock)}`
+}
+
+/** A leader's budget hold: `$`, who gave it, when, and the session or the sub-lead's group, over what it does and why. */
+export function holdBlock(hold: HoldRow, clock: Clock): Block {
+  const key = `${VIEW}:hold:${hold.session}:${hold.at}:${hold.by}`
+  const look = CATEGORY_LOOK.budget
+  const head: Row = {
+    key,
+    spans: [
+      { text: `  ${look.glyph} `, color: look.tone },
+      { text: hold.by },
+      { text: `${GAP}${momentWords(hold.at, clock)}${GAP}`, dim: true },
+      { text: hold.group ? `${hold.session}'s group` : hold.session, bold: true },
+    ],
+    hang: INDENT,
+  }
+  const what: Row = { key: `${key}:what`, spans: [INDENT, { text: holdWords(hold, clock) }], hang: INDENT }
+  const why: Row = { key: `${key}:why`, spans: [INDENT, whySpan(hold.why)], hang: INDENT }
+  return { key, rows: [head, what, why] }
 }
 
 /** A call: its glyph, who, when, the task (a press to its page) and its title, over what it changed, why, and the task now. */
@@ -133,7 +161,7 @@ export function callBlock(call: CallRow, clock: Clock): Block {
   }
   const outcome: Span[] = call.outcome === null ? [] : [SEPARATOR, { text: `now ${OUTCOME_WORDS[call.outcome]}`, dim: true }]
   const what: Row = { key: `${key}:what`, spans: [INDENT, { text: whatWords(call) }, ...outcome], hang: INDENT }
-  const why: Row = { key: `${key}:why`, spans: [INDENT, whySpan(call)], hang: INDENT }
+  const why: Row = { key: `${key}:why`, spans: [INDENT, whySpan(call.why)], hang: INDENT }
   return { key, rows: [head, what, why] }
 }
 
@@ -158,12 +186,13 @@ function approvalBlocks(approvals: readonly CallRow[], toggled: readonly string[
   return open ? [fold, ...approvals.map(call => callBlock(call, clock))] : [fold]
 }
 
-/** The breakdown after the Leads' calls heading: `on what you set 2 · priority 3 · approvals 6`, the groups held. */
-function breakdownSpans(listed: readonly CallRow[], approvals: number): Span[] {
+/** The breakdown after the Leads' calls heading: `on what you set 2 · priority 3 · holds 1 · approvals 6`, the groups held. */
+function breakdownSpans(listed: readonly CallRow[], holds: number, approvals: number): Span[] {
   const ownerSet = listed.filter(call => call.ownerSet).length
   const counts: [string, number][] = [
     ['on what you set', ownerSet],
     ...LEAD_ORDER.map((category): [string, number] => [category, listed.filter(call => !call.ownerSet && call.category === category).length]),
+    ['holds', holds],
     ['approvals', approvals],
   ]
   return counts.filter(([, count]) => count > 0).flatMap(([words, count], i): Span[] => [i === 0 ? { text: GAP } : SEPARATOR, { text: `${words} ${count}`, dim: true }])
@@ -188,9 +217,10 @@ export function overviewBlocks(view: OverviewView, picks: OverviewPicks, snap: P
       const calls = callsIn(window, view.decisions, clock.now)
       const own = calls.filter(call => call.kind === 'owner')
       const { listed, approvals } = leadOrder(calls)
+      const holds = holdsIn(window, view.decisions, clock.now)
       const ownBlock: Block = { key: `${VIEW}:own`, rows: [heading(`${VIEW}:own`, 'Your decisions', own.length)] }
-      const leadHead = heading(`${VIEW}:lead`, "Leads' calls", listed.length + approvals.length)
-      const leadBlock: Block = { key: `${VIEW}:lead`, rows: [{ ...leadHead, spans: [...leadHead.spans, ...breakdownSpans(listed, approvals.length)] }] }
+      const leadHead = heading(`${VIEW}:lead`, "Leads' calls", listed.length + holds.length + approvals.length)
+      const leadBlock: Block = { key: `${VIEW}:lead`, rows: [{ ...leadHead, spans: [...leadHead.spans, ...breakdownSpans(listed, holds.length, approvals.length)] }] }
       return [
         windowBlock(window, view, clock),
         ...problems,
@@ -200,6 +230,7 @@ export function overviewBlocks(view: OverviewView, picks: OverviewPicks, snap: P
         ...own.map(call => callBlock(call, clock)),
         leadBlock,
         ...listed.map(call => callBlock(call, clock)),
+        ...holds.map(hold => holdBlock(hold, clock)),
         ...approvalBlocks(approvals, toggled, clock),
       ]
     }

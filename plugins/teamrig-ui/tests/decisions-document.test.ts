@@ -2,7 +2,8 @@
 // into the row the view draws, its title from the marked text, a gone task's title and outcome as null; the window
 // and the last meeting's end read as ms; the served order is kept; a call with a field the pane cannot read, or a
 // category or outcome it does not know, is left out and told in one line; a document with no call list or no window
-// it can read is unreadable (T5682).
+// it can read is unreadable (T5682). The leaders' budget holds (interface 1.21) read the same way, none when not
+// served, a list that is none told in one line.
 import { describe, expect, test } from 'claude-code/testing'
 import { decisionsOf } from '../hooks/decisions-document'
 import { parseDocument, type JsonRecord, type ReadDocument } from '../hooks/read-document'
@@ -30,10 +31,15 @@ function call(over: JsonRecord = {}): JsonRecord {
   }
 }
 
+/** A hold as interface 1.21 serves it (teamrig src/interface/decisions.ts ServedHold): a cut, every field named. */
+function hold(over: JsonRecord = {}): JsonRecord {
+  return { session: 'tr-ui', group: false, kind: 'cut', at: AT, by: 'teamrig', endsAt: '2026-03-08T02:00:00.000Z', partPct: null, stopPct: null, why: 'over its pace', ...over }
+}
+
 /** A `decisions` document holding `over` in place of the fields it names. */
 function documentOf(over: JsonRecord = {}): ReadDocument {
   const read = parseDocument({
-    interface: '1.20',
+    interface: '1.21',
     document: 'decisions',
     revision: 'r1',
     problems: [],
@@ -41,7 +47,7 @@ function documentOf(over: JsonRecord = {}): ReadDocument {
     until: UNTIL,
     meetingEnded: ENDED,
     calls: [call()],
-    cuts: [],
+    holds: [],
     ...over,
   })
   if (read.kind !== 'document') throw new Error(`no document: ${read.kind}`)
@@ -70,9 +76,38 @@ describe('decisionsOf', () => {
             outcome: 'in-progress',
           },
         ],
+        holds: [],
       },
       problems: [],
     })
+  })
+
+  test("reads each leader's budget hold into its row, a cut's part and stop as null", () => {
+    const read = decisionsOf(documentOf({ holds: [hold(), hold({ session: 'tr-ui-model', group: true, kind: 'lift', partPct: 40, stopPct: 90, why: null })] }))
+    expect(read.kind === 'read' ? read.value.holds : null).toEqual([
+      { session: 'tr-ui', group: false, kind: 'cut', at: Date.UTC(2026, 2, 7, 12), by: 'teamrig', endsAt: Date.UTC(2026, 2, 8, 2), partPct: null, stopPct: null, why: 'over its pace' },
+      { session: 'tr-ui-model', group: true, kind: 'lift', at: Date.UTC(2026, 2, 7, 12), by: 'teamrig', endsAt: Date.UTC(2026, 2, 8, 2), partPct: 40, stopPct: 90, why: null },
+    ])
+  })
+
+  test('reads no holds from a teamrig before interface 1.21, which serves none', () => {
+    const read = decisionsOf(documentOf({ interface: '1.20', holds: undefined }))
+    expect(read.kind === 'read' ? [read.value.holds, read.problems] : null).toEqual([[], []])
+  })
+
+  test('tells holds that are no list in one line, the calls still read', () => {
+    const read = decisionsOf(documentOf({ holds: 'none' }))
+    expect(read.kind === 'read' ? [read.value.calls.length, read.value.holds, read.problems] : null).toEqual([
+      1,
+      [],
+      ["teamrig's decisions document serves holds that are no list: update teamrig"],
+    ])
+  })
+
+  test('leaves out a hold it cannot read, or of a kind it does not know, and tells them in one line', () => {
+    const read = decisionsOf(documentOf({ holds: [hold({ session: 'a', endsAt: 'later' }), hold({ session: 'b', kind: 'pause' }), hold()] }))
+    expect(read.kind === 'read' ? read.value.holds.map(row => row.session) : null).toEqual(['tr-ui'])
+    expect(read.kind === 'read' ? read.problems : null).toEqual(['teamrig served 2 holds the pane cannot read, a (endsAt), b (kind "pause"): update teamrig-ui'])
   })
 
   test('reads no meeting yet as a null end', () => {
