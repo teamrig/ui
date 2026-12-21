@@ -33,7 +33,7 @@ function call(task: string): JsonRecord {
 }
 
 function decisionsDocument(revision: string, calls: readonly JsonRecord[] = [call('T1')], problems: readonly string[] = []): JsonRecord {
-  return { interface: '1.20', document: 'decisions', revision, problems, since: SINCE, until: UNTIL, meetingEnded: null, calls, cuts: [] }
+  return { interface: '1.21', document: 'decisions', revision, problems, since: SINCE, until: UNTIL, meetingEnded: null, calls, holds: [] }
 }
 
 /** The row the view draws of `call(task)`. */
@@ -54,7 +54,7 @@ function row(task: string): CallRow {
 
 /** The view drawn of the calls of `tasks`. */
 function overview(tasks: readonly string[], problems: readonly string[] = [], isLastRead = false): OverviewView {
-  return { kind: 'overview', decisions: { since: Date.parse(SINCE), until: Date.parse(UNTIL), meetingEnded: null, calls: tasks.map(row) }, problems, isLastRead }
+  return { kind: 'overview', decisions: { since: Date.parse(SINCE), until: Date.parse(UNTIL), meetingEnded: null, calls: tasks.map(row), holds: [] }, problems, isLastRead }
 }
 
 /** The flag's word in a run's argv; null when it was not asked. */

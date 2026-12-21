@@ -1,11 +1,12 @@
 // The Overview tab as rows (hooks/overview-rows.ts, T5682): the window line with each window, the picked one in
 // brackets, the others presses; the cards waiting on the owner; the owner's decisions; then the leaders' calls, those
 // on what the owner set first, then by category, approvals folded to one row a press opens; each call over what it
-// changed, why (missing in the warning colour) and the task now; and the notes for a view it cannot show.
+// changed, why (missing in the warning colour) and the task now; the leaders' budget holds after the listed calls;
+// and the notes for a view it cannot show.
 import { describe, expect, test } from 'claude-code/testing'
-import type { CallRow, DecisionsRead, OverviewView, OverviewWindow, Snapshot } from '../types'
+import type { CallRow, DecisionsRead, HoldRow, OverviewView, OverviewWindow, Snapshot } from '../types'
 import { TimeZone } from '../hooks/core/read/index'
-import { APPROVALS_KEY, callBlock, changeWords, leadOrder, overviewBlocks, windowWords, type OverviewPicks } from '../hooks/overview-rows'
+import { APPROVALS_KEY, callBlock, changeWords, holdBlock, holdWords, leadOrder, overviewBlocks, windowWords, type OverviewPicks } from '../hooks/overview-rows'
 import type { Block, Row } from '../hooks/rows'
 import type { Clock } from '../hooks/zone'
 import { HOUR, NOW } from './fixtures'
@@ -37,7 +38,12 @@ function call(task: string, extra: Partial<CallRow> = {}): CallRow {
 }
 
 function decisions(calls: readonly CallRow[], extra: Partial<DecisionsRead> = {}): DecisionsRead {
-  return { since: NOW - 7 * DAY, until: NOW, meetingEnded: NOW - 4 * HOUR, calls, ...extra }
+  return { since: NOW - 7 * DAY, until: NOW, meetingEnded: NOW - 4 * HOUR, calls, holds: [], ...extra }
+}
+
+/** A leader's cut on `session` an hour ago, ending at 18:00. */
+function hold(session: string, extra: Partial<HoldRow> = {}): HoldRow {
+  return { session, group: false, kind: 'cut', at: NOW - HOUR, by: 'teamrig', endsAt: NOW + 4 * HOUR, partPct: null, stopPct: null, why: 'over its pace', ...extra }
 }
 
 function read(calls: readonly CallRow[], extra: Partial<Extract<OverviewView, { kind: 'overview' }>> = {}): Extract<OverviewView, { kind: 'overview' }> {
@@ -119,6 +125,17 @@ describe('overviewBlocks', () => {
     expect(blocks.find(block => block.key === APPROVALS_KEY)?.rows.map(textOf)).toEqual(['  ▾ approvals 2'])
   })
 
+  test("lists the holds in the window after the listed calls, before the approvals' row, counted in the heading", () => {
+    const holds = [hold('tr-old', { at: NOW - 2 * DAY }), hold('tr-ui')]
+    const blocks = overviewBlocks(read(approvalCalls, { decisions: decisions(approvalCalls, { holds }) }), pick('meeting'), NO_CARDS, CLOCK)
+    expect(blocks.find(block => block.key === 'overview:lead')?.rows.map(textOf)).toEqual(["Leads' calls · 5  on what you set 1 · budget 1 · holds 1 · approvals 2"])
+    expect(blocks.slice(-3).map(block => block.key)).toEqual([
+      'overview:call:T4:' + String(NOW - HOUR) + ':teamrig',
+      'overview:hold:tr-ui:' + String(NOW - HOUR) + ':teamrig',
+      APPROVALS_KEY,
+    ])
+  })
+
   test('draws no approvals row with no approval in the window', () => {
     const blocks = overviewBlocks(read([call('T3')]), { window: 'meeting', toggled: [APPROVALS_KEY] }, NO_CARDS, CLOCK)
     expect(blocks.some(block => block.key === APPROVALS_KEY)).toBe(false)
@@ -179,6 +196,30 @@ describe('callBlock', () => {
   test('joins several changes with commas', () => {
     const changes = [{ field: 'due', from: '2026-10-14', to: '2026-10-20' }, { field: 'after', from: null, to: 'T3' }]
     expect(textOf(callBlock(call('T1', { category: 'dates', changes }), CLOCK).rows[1] ?? { key: '', spans: [] })).toBe('    due 2026-10-14 → 2026-10-20, after none → T3 · now open')
+  })
+})
+
+describe('holdBlock', () => {
+  test('draws who gave it, when and the session, over what it does until when and why, `$` in the warning tone', () => {
+    const block = holdBlock(hold('tr-ui'), CLOCK)
+    expect(block.rows.map(textOf)).toEqual(['  $ teamrig  13:00 UTC  tr-ui', '    budget cut until 18:00 UTC', '    why: "over its pace"'])
+    expect(block.rows[0]?.spans[0]).toEqual({ text: '  $ ', color: 'warning' })
+  })
+
+  test("names a group lift by its sub-lead's group, and says `why: none given` in the warning colour with no reason", () => {
+    const block = holdBlock(hold('tr-ui-model', { group: true, kind: 'lift', partPct: 40, stopPct: 92.5, why: null }), CLOCK)
+    expect(block.rows.map(textOf)).toEqual([
+      "  $ teamrig  13:00 UTC  tr-ui-model's group",
+      "    budget lift to 40% of its parent's daily budget, stopping at 93% of the week, until 18:00 UTC",
+      '    why: none given',
+    ])
+    expect(block.rows[2]?.spans[1]).toEqual({ text: 'why: none given', color: 'warning' })
+  })
+})
+
+describe('holdWords', () => {
+  test('says a stop, and dates an end on another day with its weekday', () => {
+    expect(holdWords(hold('tr-ui', { kind: 'stop', endsAt: NOW + DAY }), CLOCK)).toBe('budget stop until Wed 10-14 14:00 UTC')
   })
 })
 
