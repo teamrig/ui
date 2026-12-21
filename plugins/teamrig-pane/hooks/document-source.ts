@@ -144,6 +144,14 @@ export class DocumentSource implements SnapshotSource {
    * team's, its `self` null, so the area is never taken from it.
    */
   private ownSelf: SessionPlace | null = null
+  /**
+   * The sessions revision `ownSelf` was read at. Only that revision is handed back on a run: one taken from a
+   * published file carries no `self`, and naming it would have teamrig answer `unchanged` and keep the area unknown
+   * (T7624: a tab teamrig starts records its conversation after the pane's first read).
+   */
+  private selfRevision: string | null = null
+  /** When a run last asked the sessions for `self` while the area was unknown; null for never. */
+  private selfAskedAt: number | null = null
   /** The index revision each published file that could not be read was at: a run read it, and that file is not tried again until it moves. */
   private readonly fellBack = new Map<PolledName, string>()
   /** The area and index revision a run last read the inbox for: one the index marks the same is not read again. */
@@ -292,12 +300,26 @@ export class DocumentSource implements SnapshotSource {
       this.planAskedAt = input.now
       fallback.push(PLAN)
     }
+    if (this.isSelfDue(input.now) && !fallback.includes('sessions')) {
+      this.selfAskedAt = input.now
+      fallback.push('sessions')
+    }
     const place = this.placeOf(team, input.pinned)
     const area = place.areaName === null ? null : place.area
     const names: PolledName[] = [...(this.isInboxDue(index, area) ? ['inbox' as const] : []), ...fallback]
     if (names.length > 0 && (await this.run(names, area, input, problems))) isTaken = true
     this.publishedProblems = [...new Set(problems)]
     return isTaken
+  }
+
+  /**
+   * Whether a run asks the sessions for `self` now: the conversation's session is unknown, the sessions held moved
+   * past the revision it was last asked at (a published file, which names no `self`), and no run asked within
+   * READ_EVERY_MS. A tab teamrig starts is so bound within a minute of its record, not at the next whole read.
+   */
+  private isSelfDue(now: number): boolean {
+    const askedAt = this.selfAskedAt
+    return this.ownSelf === null && this.sessions.revision !== this.selfRevision && (askedAt === null || now - askedAt >= READ_EVERY_MS)
   }
 
   /** Whether the plan held went past its validUntil and no run read it within READ_EVERY_MS. */
@@ -411,7 +433,10 @@ export class DocumentSource implements SnapshotSource {
       this.held[name].take(document)
       minor = Math.max(minor, document.interface.minor)
       if (name === 'tasks') this.tasksMinor = document.interface.minor
-      if (name === 'sessions' && !document.isUnchanged && this.sessions.trouble === null) this.ownSelf = this.sessions.value?.self ?? null
+      if (name === 'sessions' && !document.isUnchanged && this.sessions.trouble === null) {
+        this.ownSelf = this.sessions.value?.self ?? null
+        this.selfRevision = this.sessions.revision
+      }
     }
     if (minor >= 0) this.servedMinor = minor
     return true
@@ -424,7 +449,7 @@ export class DocumentSource implements SnapshotSource {
    */
   private revisionOf(name: PolledName, session: string | null, now: number): string | null {
     if (name === 'tasks') return this.tasks.revision
-    if (name === 'sessions') return this.sessions.revision
+    if (name === 'sessions') return this.sessions.revision === this.selfRevision ? this.selfRevision : null
     if (name === 'config') return this.config.revision
     if (name === 'steps') return this.steps.revision
     if (name === 'plan') {
