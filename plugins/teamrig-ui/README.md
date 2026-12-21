@@ -701,8 +701,11 @@ back). Under it come the cards waiting on the owner now, the owner's own decisio
 calls: first those on what the owner set (`!`), then priority (`⇅`), dates (`⏱`), budget (`$`) and scope (`⤳`), the
 heading counting each group. Each call is its glyph, who made it, when, the task (a press to its page) and its title,
 over what changed (`due 12-03 → 12-10`) and what the task is now, then its why: the call's note quoted, or
-`why: none given` in amber, so a missing why is seen. The leaders' approvals, many and routine, fold to one
-`▸ approvals 6` row a press opens to the list and closes again.
+`why: none given` in amber, so a missing why is seen. After them come the leaders' budget holds on sessions (`teamrig
+budget cut`, `cut --stop` and `lift`, counted as `holds N`), each marked `$`: who gave it, when, the session (or a
+sub-lead's group), over what it does until when (`budget lift to 40% of its parent's daily budget, stopping at 90% of
+the week, until 18:00 IST`) and its why; a teamrig before 0.567.0 serves none. The leaders' approvals, many and
+routine, fold to one `▸ approvals 6` row a press opens to the list and closes again.
 
 It reads no register: one run of the installed teamrig's `read` command serves its `decisions` document, the whole
 team's, every 3 s while the tab shows, and only then; a press on the window cuts what was served and reads nothing,
