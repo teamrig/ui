@@ -82,18 +82,20 @@ describe('localChecks', () => {
 });
 
 describe('prePushChecks (T4363)', () => {
-  it('is every local check in the same order but the coverage gate, whose whole suite CI runs', () => {
+  it('is every local check in the same order but the coverage gate and the plugin tests, whose whole suites CI runs', () => {
     const full = localChecks(DEFAULT_BASE, TEAMRIG);
     assert.deepEqual(
       prePushChecks(DEFAULT_BASE, TEAMRIG),
-      full.filter((check) => check.name !== 'coverage gate'),
+      full.filter((check) => check.name !== 'coverage gate' && check.name !== 'plugin tests'),
     );
     assert.ok(full.some((check) => check.name === 'coverage gate'), 'the full list still runs the whole suite');
+    assert.ok(full.some((check) => check.name === 'plugin tests' && check.isolatedHome === true), 'the full list still runs the plugin tests');
   });
 
-  it("keeps the plugin's own tests and the commit checks since the given base", () => {
+  it('keeps the check that no plugin test is skipped, and the commit checks since the given base (T7604)', () => {
     const light = prePushChecks('upstream/main', TEAMRIG);
-    assert.ok(light.some((check) => check.name === 'plugin tests' && check.isolatedHome === true));
+    assert.ok(light.some((check) => check.name === 'plugin tests: none skipped'));
+    assert.ok(!light.some((check) => check.argv.includes('plugin') && check.argv.includes('test')), 'no claude plugin test run before a push');
     assert.deepEqual(light.find((check) => check.name === 'DCO')?.argv, ['node', 'tools/dco/cli.ts', '--range', 'upstream/main..HEAD']);
   });
 });

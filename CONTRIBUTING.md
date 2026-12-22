@@ -128,8 +128,9 @@ CI (`.github/workflows/ci.yml`) runs on each pull request and each push to `main
 repository made private, where GitHub Actions minutes bill). Its `every check passed` job passes only when every
 other job did: the one check `main` requires (see [Pull requests](#pull-requests)). The `pre-push` hook that `npm ci`
 sets runs the light checks (`tools/ci/local.ts --pre-push`) on the commit being pushed: every check of
-`tools/ci/local-checks.ts` but the coverage gate, whose whole test suite CI runs on every OS before the pull request
-merges. A light pass is recorded apart from a full one, so it never stands in for it. Run the light checks by hand
+`tools/ci/local-checks.ts` but the two whole suites CI runs before the pull request merges: the coverage gate, on
+every OS, and the plugin tests in Claude Code's runner, whose fixed 5 s per test a busy machine crosses on time alone.
+That no plugin test is skipped is still checked before the push. A light pass is recorded apart from a full one, so it never stands in for it. Run the light checks by hand
 with `node tools/ci/local.ts --light`, and every check with `node tools/ci/local.ts`.
 - It refuses a push to `main`, before any check: every change lands through a pull request. On GitHub,
   `.github/workflows/main-push-alert.yml` opens an issue when main changes outside a pull request anyway (from a
