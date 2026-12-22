@@ -1,6 +1,6 @@
 name: codeql
 
-# Scans the TypeScript and JavaScript for security flaws (CodeQL's security-extended queries) on each code pull request,
+# Scans the TypeScript and JavaScript, and the GitHub Actions workflow files, for security flaws (CodeQL's security-extended queries) on each code pull request,
 # each push to main, and weekly, since a new query can find a flaw in code that has not changed. Findings show in the
 # repository's Security tab and on the pull request. It is not one of the checks main requires: a finding is read
 # and fixed by a person, not by a red merge button. Each plugin's hooks/core is skipped: it is a copy of teamrig's
@@ -30,8 +30,14 @@ concurrency:
 
 jobs:
   analyze:
-    name: codeql (javascript-typescript)
+    name: codeql (${{ matrix.language }})
     runs-on: ubuntu-latest
+    # The workflow files are scanned too (the actions language): an injection or an over-broad token in a workflow is
+    # a flaw in code that runs with the repository's secrets. Neither language needs a build.
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
     timeout-minutes: 20
     # security-events: write uploads the findings; a job's permissions replace the workflow's, so contents: read is restated.
     permissions:
@@ -43,7 +49,7 @@ jobs:
           persist-credentials: false
       - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
-          languages: javascript-typescript
+          languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
           config: |
@@ -52,4 +58,4 @@ jobs:
               - plugins/teamrig-pane/hooks/core
       - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
-          category: /language:javascript-typescript
+          category: /language:${{ matrix.language }}

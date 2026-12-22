@@ -23,11 +23,16 @@ describe('codeql.yml', () => {
     assert.match(codeql, /^ {10}persist-credentials: false$/m);
   });
 
-  it('scans the TypeScript with the security-extended queries, init and analyze at one pinned release', () => {
-    assert.match(codeql, /^ {10}languages: javascript-typescript$/m);
+  it('scans the TypeScript and the workflow files, each in its own job and category, without stopping the other', () => {
+    assert.match(codeql, /^ {4}strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}language: \[javascript-typescript, actions\]\n/m);
+    assert.match(codeql, /^ {4}name: codeql \(\$\{\{ matrix\.language \}\}\)$/m);
+    assert.match(codeql, /^ {10}languages: \$\{\{ matrix\.language \}\}$/m);
+    assert.match(codeql, /^ {10}category: \/language:\$\{\{ matrix\.language \}\}$/m);
+  });
+
+  it('runs the security-extended queries with no build, init and analyze at one pinned release', () => {
     assert.match(codeql, /^ {10}build-mode: none$/m);
     assert.match(codeql, /^ {10}queries: security-extended$/m);
-    assert.match(codeql, /^ {10}category: \/language:javascript-typescript$/m);
     const init = /github\/codeql-action\/init@([0-9a-f]{40})/.exec(codeql)?.[1];
     assert.ok(init !== undefined && codeql.includes(`github/codeql-action/analyze@${init}`), 'init and analyze run the same release');
     for (const uses of codeql.match(/^ {6}- uses: .+$/gm) ?? []) {
