@@ -52,7 +52,7 @@ export function localChecks(base: string, teamrig: string): readonly LocalCheck[
     { name: 'typecheck', argv: ['node', TSC, '-p', 'tsconfig.json'] },
     { name: 'typecheck: pane', argv: ['node', TSC, '-p', 'tsconfig.pane.json'] },
     COVERAGE_GATE,
-    { name: 'plugin tests', argv: ['claude', 'plugin', 'test', 'plugins/teamrig-ui'], isolatedHome: true },
+    PLUGIN_TESTS,
   ];
 }
 
@@ -60,11 +60,18 @@ export function localChecks(base: string, teamrig: string): readonly LocalCheck[
 const COVERAGE_GATE: LocalCheck = { name: 'coverage gate', argv: ['node', 'tools/ci/coverage-cli.ts'] };
 
 /**
+ * The plugin's own tests in Claude Code's runner, which runs every file at once and stops any test past a fixed 5 s,
+ * neither of them a flag: on a busy host specs of a few ms cross it, a different few each run (T7604).
+ */
+const PLUGIN_TESTS: LocalCheck = { name: 'plugin tests', argv: ['claude', 'plugin', 'test', 'plugins/teamrig-ui'], isolatedHome: true };
+
+/**
  * The light checks (T4363, as teamrig's T4344): the pre-push hook's proof of a branch, which merges only through a
- * pull request on GitHub's required checks. It is every local check in the same order but the coverage gate, whose
- * whole suite CI runs on every OS before the pull request merges; the plugin's own tests stay, as the lead's plan
- * keeps them. The hook runs `teamrig secrets pushed` before them.
+ * pull request on GitHub's required checks. It is every local check in the same order but the two whole suites CI
+ * runs before the pull request merges, required through `every check passed`: the coverage gate, on every OS, and
+ * the plugin tests, which a loaded host fails on time alone (T7604). That none of them is skipped is still checked
+ * here. The hook runs `teamrig secrets pushed` before them.
  */
 export function prePushChecks(base: string, teamrig: string): readonly LocalCheck[] {
-  return localChecks(base, teamrig).filter((check) => check !== COVERAGE_GATE);
+  return localChecks(base, teamrig).filter((check) => check !== COVERAGE_GATE && check !== PLUGIN_TESTS);
 }
