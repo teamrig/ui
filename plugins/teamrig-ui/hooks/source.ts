@@ -159,10 +159,10 @@ export function skippedText(paths: RegisterPaths, register: RegisterSnapshot, ma
   return parts.length > 0 ? parts.join('; ') : null
 }
 
-/** A snapshot's problem from each part's: those it has, joined as skippedText joins its own; null when none has one. */
+/** A snapshot's problem from each part's: those it has, each said once, joined as skippedText joins its own; null when none has one. */
 export function joinedProblems(parts: readonly (string | null)[]): string | null {
   const named = parts.flatMap(part => (part === null ? [] : [part]))
-  return named.length > 0 ? named.join('; ') : null
+  return named.length > 0 ? [...new Set(named)].join('; ') : null
 }
 
 /** One file's parsed content, refreshed when its stamp moves; a missing file reads as `empty`. */
