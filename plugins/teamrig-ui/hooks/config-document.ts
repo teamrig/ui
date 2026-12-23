@@ -11,7 +11,7 @@
 // handed here. Pure.
 import type { TeamSettings } from '../types'
 import { Fields, isList, type BodyRead } from './document-fields'
-import { isRecord, type ReadDocument } from './read-document'
+import { isRecord, type InterfaceVersion, type ReadDocument } from './read-document'
 
 /** What the `config` document says: a team's settings, or with no team the machine's teams to join one of. */
 export type SettingsRead =
@@ -73,34 +73,46 @@ class Settings {
   }
 }
 
-/** The settings the views take, each from its config key, in the team's zone. */
-function teamSettings(served: Settings, timeZone: string): TeamSettings {
+/**
+ * The config section that ranks tasks: `priorities`, which a teamrig from before config version 11 serves as `focus`
+ * with the same keys inside (T7637). Settled once for the whole document, so no setting is ever taken from the other.
+ */
+type RankingSection = 'priorities' | 'focus'
+
+function rankingSectionOf(values: ReadonlyMap<string, unknown>): RankingSection {
+  const paths = [...values.keys()]
+  const isServed = (section: RankingSection): boolean => paths.some(path => path.startsWith(`${section}.`))
+  return !isServed('priorities') && isServed('focus') ? 'focus' : 'priorities'
+}
+
+/** The settings the views take, each from its config key, the ranking ones from `section`, in the team's zone. */
+function teamSettings(served: Settings, section: RankingSection, timeZone: string): TeamSettings {
   return {
     notPickedUpAfterHours: served.number('register.check.notPickedUpAfterHours'),
     timeZone,
     ownerSource: served.text('register.ownerSource'),
     requireDecisionCard: served.flag('register.requireDecisionCard'),
     focus: {
-      defaultClass: served.text('focus.defaultClass'),
-      roadmapClass: served.text('focus.roadmapClass'),
-      maintenanceClass: served.text('focus.maintenanceClass'),
-      parkAfterDays: served.number('focus.parkAfterDays'),
+      defaultClass: served.text(`${section}.defaultClass`),
+      roadmapClass: served.text(`${section}.roadmapClass`),
+      maintenanceClass: served.text(`${section}.maintenanceClass`),
+      parkAfterDays: served.number(`${section}.parkAfterDays`),
       score: {
-        rankValues: served.numbers('focus.score.rankValues'),
-        roadmapUnranked: served.number('focus.score.roadmapUnranked'),
-        maintenanceValue: served.number('focus.score.maintenanceValue'),
-        maintenanceBug: served.number('focus.score.maintenanceBug'),
-        maintenanceCritical: served.number('focus.score.maintenanceCritical'),
-        improvementsValue: served.number('focus.score.improvementsValue'),
-        overdueValue: served.number('focus.score.overdueValue'),
-        dueSoonValue: served.number('focus.score.dueSoonValue'),
-        dueSoonDays: served.number('focus.score.dueSoonDays'),
-        unblocksShare: served.number('focus.score.unblocksShare'),
-        ownerOrderValues: served.numbers('focus.score.ownerOrderValues'),
-        defaultSizePct: served.number('focus.score.defaultSizePct'),
-        minSizePct: served.number('focus.score.minSizePct'),
+        rankValues: served.numbers(`${section}.score.rankValues`),
+        roadmapUnranked: served.number(`${section}.score.roadmapUnranked`),
+        maintenanceValue: served.number(`${section}.score.maintenanceValue`),
+        maintenanceBug: served.number(`${section}.score.maintenanceBug`),
+        maintenanceCritical: served.number(`${section}.score.maintenanceCritical`),
+        improvementsValue: served.number(`${section}.score.improvementsValue`),
+        overdueValue: served.number(`${section}.score.overdueValue`),
+        dueSoonValue: served.number(`${section}.score.dueSoonValue`),
+        dueSoonDays: served.number(`${section}.score.dueSoonDays`),
+        unblocksShare: served.number(`${section}.score.unblocksShare`),
+        ownerOrderValues: served.numbers(`${section}.score.ownerOrderValues`),
+        defaultSizePct: served.number(`${section}.score.defaultSizePct`),
+        minSizePct: served.number(`${section}.score.minSizePct`),
       },
-      expedite: { critical: served.flag('focus.expedite.critical'), ownerP1: served.flag('focus.expedite.ownerP1') },
+      expedite: { critical: served.flag(`${section}.expedite.critical`), ownerP1: served.flag(`${section}.expedite.ownerP1`) },
     },
   }
 }
@@ -109,10 +121,24 @@ function unreadable(why: string): BodyRead<SettingsRead> {
   return { kind: 'unreadable', reason: `teamrig's config document ${why}` }
 }
 
+/** The interface minor whose setting keys the pane was last checked against, and the first teamrig that serves it. */
+const CHECKED_MINOR = 22
+const CHECKED_TEAMRIG = '0.579.0'
+
+/**
+ * The one side to update when a setting cannot be read, with the version it needs: a teamrig from before the keys the
+ * pane was checked against is the older side, and one that serves them or later ones has moved past this pane.
+ */
+function updateFor({ major, minor }: InterfaceVersion): string {
+  return minor < CHECKED_MINOR
+    ? `update teamrig to ${CHECKED_TEAMRIG} or later`
+    : `update teamrig-ui to a version that reads teamrig interface ${major}.${minor}`
+}
+
 /**
  * What `document` says of the team's settings; unreadable with no team field, team list, zone or setting list, which
- * every `config` document of this major holds, and with a setting the pane draws with missing or of another type:
- * the keys go with teamrig's version, so there either side may be the older one.
+ * every `config` document of this major holds, and with a setting the pane draws with missing or of another type.
+ * An empty setting list is a teamrig that could not read its own config schema, which no update of the pane mends.
  */
 export function configOf(document: ReadDocument): BodyRead<SettingsRead> {
   const head = new Fields(document.fields)
@@ -124,9 +150,11 @@ export function configOf(document: ReadDocument): BodyRead<SettingsRead> {
   const rows = document.fields['settings']
   if (!isList(rows)) return unreadable('holds no setting list: update teamrig')
   if (team === null) return { kind: 'read', value: { kind: 'no-team', teams, timeZone }, problems: [] }
-  const served = new Settings(servedValues(rows))
-  const settings = teamSettings(served, timeZone)
+  if (rows.length === 0) return unreadable('holds no setting: reinstall teamrig')
+  const values = servedValues(rows)
+  const served = new Settings(values)
+  const settings = teamSettings(served, rankingSectionOf(values), timeZone)
   const [unread] = served.bad
-  if (unread !== undefined) return unreadable(`cannot be read (${unread}): update teamrig and teamrig-ui`)
+  if (unread !== undefined) return unreadable(`cannot be read (${unread}): ${updateFor(document.interface)}`)
   return { kind: 'read', value: { kind: 'team', team, settings }, problems: [] }
 }
