@@ -838,7 +838,8 @@ away. Then:
 | --- | --- |
 | Waiting on you | The cards waiting on the owner now, `? T12  title · session`, the id a press to its page |
 | Your decisions | The owner's own decisions and orders in the window |
-| Leads' calls | The leaders' calls, its heading counting each group (`on what you set 2 · priority 3 · approvals 6`): first those on what the owner set (`!`, red), then priority (`⇅`), dates (`⏱`), budget (`$`), scope (`⤳`), served order kept inside each |
+| Leads' calls | The leaders' calls, its heading counting each group (`on what you set 2 · priority 3 · holds 1 · approvals 6`): first those on what the owner set (`!`, red), then priority (`⇅`), dates (`⏱`), budget (`$`), scope (`⤳`), served order kept inside each |
+| Holds | After the calls, the leaders' budget holds on sessions (`budget cut`, `cut --stop`, `lift`), counted as `holds N`: `$`, who, when, the session or a sub-lead's group, over `budget <kind> until <when>` (a lift with its part of the parent's daily budget and the week's use it stops at) and its why; none from a teamrig before 0.567.0 |
 | `▸ approvals N` | The leaders' merge approvals, folded to one row; a press opens it to the list and closes it again |
 
 Each call is its glyph, who made it, when, the task (a press to its page) and its title (`no longer in the register`
