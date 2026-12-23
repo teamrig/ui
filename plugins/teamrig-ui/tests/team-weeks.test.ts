@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import { TEAM_WEEK_FORMAT, type TeamWeekSummary } from '../hooks/core/read/index'
 import { TeamWeeks } from '../hooks/team-weeks'
-import { MemoryFiles } from './fixtures'
+import { HOUR, MemoryFiles, NOW } from './fixtures'
 import { weekFile } from './team-fixtures'
 
 const TEAMS = 'K/teams'
@@ -123,6 +123,21 @@ describe('TeamWeeks', () => {
     expect([...(await weeks.read(['acme']))]).toEqual([])
     disk.write(ACME_WEEK_PATH, weekText(ACME_WEEK))
     expect([...(await weeks.read(['acme']))]).toEqual([['acme', ACME_WEEK]])
+  })
+
+  test('reads a format 3 week file with where the week counts from, a format 2 one with its account and limits and no start, and a format 1 one as naming no account and no stretch', async () => {
+    const disk = teamsDisk()
+    const weeks = new TeamWeeks(disk, TEAMS, new Folders(['acme']).list, null)
+    const limits = [{ start: NOW - 2 * HOUR, end: NOW - HOUR }]
+    disk.write(ACME_WEEK_PATH, JSON.stringify({ v: 3, ...ACME_WEEK, limits }))
+    expect((await weeks.read(['acme'])).get('acme')).toEqual({ ...ACME_WEEK, limits })
+
+    const { account, usedPct, plannedPct, accountUsedPct, resetsAt, at } = ACME_WEEK
+    disk.write(ACME_WEEK_PATH, JSON.stringify({ v: 2, account, usedPct, plannedPct, accountUsedPct, resetsAt, at, limits }))
+    expect((await weeks.read(['acme'])).get('acme')).toEqual({ ...ACME_WEEK, start: undefined, limits })
+
+    disk.write(ACME_WEEK_PATH, JSON.stringify({ v: 1, usedPct, plannedPct, accountUsedPct, resetsAt, at }))
+    expect((await weeks.read(['acme'])).get('acme')).toEqual({ ...ACME_WEEK, account: undefined, start: undefined })
   })
 
   test('a read that fails keeps the week last read, and the next read tries the file again', async () => {

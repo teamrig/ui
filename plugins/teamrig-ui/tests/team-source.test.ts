@@ -1,30 +1,21 @@
-// The Teams tab's source (hooks/team-source.ts). TeamFolder: a team folder's config and, in the state folder it names,
-// its rename and hire logs and its week file, each re-read only when its stamp moves. LiveTeam: the tree of teamrig's
-// `sessions` document as the pane holds it, at the clock's now, written only when it changed and read only while the
-// tab shows; reading, before a document; the own team's tasks and cards on the owner with it, a peer's none; each
-// team's week from the weeks port; a team teamrig could not serve left out and named with teamrig's reason.
+// The Teams tab's source (hooks/team-source.ts). LiveTeam: the tree of teamrig's `sessions` document as the pane holds
+// it, at the clock's now, written only when it changed and read only while the tab shows; reading, before a document;
+// the own team's tasks and cards on the owner with it, a peer's none; each team's week from the weeks port; a team
+// teamrig could not serve left out and named with teamrig's reason.
 import { describe, expect, test } from 'claude-code/testing'
 import type { SessionOwnerCards, Snapshot, TeamView } from '../types'
-import { TEAM_WEEK_FORMAT, type TeamWeekSummary } from '../hooks/core/read/index'
+import type { TeamWeekSummary } from '../hooks/core/read/index'
 import { POLL_MS } from '../hooks/live'
 import type { SessionsRead } from '../hooks/sessions-document'
-import { teamTree, type TeamRead, type TeamRegister, type TeamWeek } from '../hooks/team'
-import { LiveTeam, TeamFolder, type OwnReads } from '../hooks/team-source'
-import { HOUR, MemoryFiles, NOW, createLine, iso, statusLine } from './fixtures'
-import { WEEK_RESET, configOf, countsOf, hire, rename, sessionsReadOf, tasksOf, treeInput, weekFile } from './team-fixtures'
-
-const TEAMS = 'K/teams'
-const ACME_HOME = `${TEAMS}/acme`
-const ACME_STATE = `${ACME_HOME}/state`
-const ACME_CONFIG_PATH = `${ACME_HOME}/config.json`
-const TOOLS_CONFIG_PATH = `${TEAMS}/tools/config.json`
+import { teamTree, type TeamRegister, type TeamWeek } from '../hooks/team'
+import { LiveTeam } from '../hooks/team-source'
+import { HOUR, NOW, createLine, statusLine } from './fixtures'
+import { WEEK_RESET, configOf, countsOf, hire, rename, sessionsReadOf, tasksOf, treeInput, weekFile, type TeamFixture } from './team-fixtures'
 
 const ACME_CONFIG = { team: { id: 'acme' }, sessions: ['lead', 'api'], roles: { lead: 'lead' } }
 const TOOLS_CONFIG = { team: { id: 'tools', parent: 'acme' }, sessions: ['boss', 'dev'], roles: { lead: 'boss' } }
 const API_RENAME = rename('api', 'acme-api', 'acme-backend')
 const API_HIRE = hire('api', NOW - 2 * HOUR)
-/** The hire as teamrig writes it to hires.jsonl: its format, and its time as an ISO string. */
-const API_HIRE_LINE = JSON.stringify({ v: 2, ...API_HIRE, at: iso(API_HIRE.at) })
 
 /** api works T1 on the own team; dev's T2 is the peer team's work, in no register the pane reads. */
 const REGISTER = [
@@ -39,17 +30,7 @@ const TASK_COUNTS = countsOf(...REGISTER)
 /** api's card on the owner, on the own team's register. */
 const OWNER_CARDS: Readonly<Record<string, SessionOwnerCards>> = { api: { due: [{ id: 'T3', title: 'Pick the database' }], later: [] } }
 
-/** acme's config and its rename and hire logs in its state folder; tools' config, with no logs. */
-function teamsDisk(): MemoryFiles {
-  const disk = new MemoryFiles()
-  disk.write(ACME_CONFIG_PATH, JSON.stringify(ACME_CONFIG))
-  disk.write(`${ACME_STATE}/renames.jsonl`, `${JSON.stringify(API_RENAME)}\n`)
-  disk.write(`${ACME_STATE}/hires.jsonl`, `${API_HIRE_LINE}\n`)
-  disk.write(TOOLS_CONFIG_PATH, JSON.stringify(TOOLS_CONFIG))
-  return disk
-}
-
-const ACME_READ: TeamRead = {
+const ACME_READ: TeamFixture = {
   team: 'acme',
   config: configOf(ACME_CONFIG),
   renames: [API_RENAME],
@@ -59,129 +40,13 @@ const ACME_READ: TeamRead = {
   ownerCards: OWNER_CARDS,
   taskCounts: TASK_COUNTS,
 }
-const TOOLS_READ: TeamRead = { team: 'tools', config: configOf(TOOLS_CONFIG), renames: [], hires: [], week: null, tasks: null, ownerCards: null, taskCounts: null }
+const TOOLS_READ: TeamFixture = { team: 'tools', config: configOf(TOOLS_CONFIG), renames: [], hires: [], week: null, tasks: null, ownerCards: null, taskCounts: null }
 /** acme's week as teamrig's budget hooks write it. */
 const ACME_WEEK = weekFile(35.28, 51.91)
-/** A week file's text: its format, then the summary's fields. */
-const weekText = (format: number) => JSON.stringify({ v: format, ...ACME_WEEK })
-/** What the pane reads of acme beside its folder. */
-const OWN: OwnReads = { tasks: TASKS, ownerCards: OWNER_CARDS, taskCounts: TASK_COUNTS }
 /** The own register later: api took T4 too, and its card on the owner was answered. */
 const GROWN_REGISTER = [...REGISTER, createLine('T4', { at: NOW - HOUR, by: 'lead', owner: 'api', title: 'Test the route' })]
 const GROWN_PARTS: Pick<Snapshot, 'tasks' | 'ownerCards' | 'taskCounts'> = { tasks: tasksOf(...GROWN_REGISTER), ownerCards: {}, taskCounts: countsOf(...GROWN_REGISTER) }
-const GROWN: OwnReads = GROWN_PARTS
 const BUSY = 'EBUSY: resource busy or locked'
-
-/** The message `run` rejects with. */
-async function failure(run: () => Promise<unknown>): Promise<string> {
-  try {
-    await run()
-    return 'no failure'
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error)
-  }
-}
-
-describe('TeamFolder', () => {
-  test("reads the config, then the rename and hire logs in its state folder; again only the files whose stamp moved; a peer's read has no tasks or cards", async () => {
-    const disk = teamsDisk()
-    const folder = new TeamFolder(disk, TEAMS, 'acme', null)
-    expect(await folder.read(OWN)).toEqual(ACME_READ)
-    expect(disk.reads).toEqual([ACME_CONFIG_PATH, `${ACME_STATE}/renames.jsonl`, `${ACME_STATE}/hires.jsonl`])
-
-    disk.reads.length = 0
-    expect(await folder.read(OWN)).toEqual(ACME_READ)
-    expect(disk.reads).toEqual([])
-
-    disk.write(`${ACME_STATE}/hires.jsonl`, '')
-    const peer = await folder.read(null)
-    expect([peer?.hires, peer?.tasks, peer?.ownerCards, peer?.taskCounts]).toEqual([[], null, null, null])
-    expect(disk.reads).toEqual([`${ACME_STATE}/hires.jsonl`])
-  })
-
-  test("a config that names another state folder reads the logs from there, a relative one under the team's folder", async () => {
-    const disk = teamsDisk()
-    const folder = new TeamFolder(disk, TEAMS, 'acme', null)
-    await folder.read(null)
-    disk.write(ACME_CONFIG_PATH, JSON.stringify({ ...ACME_CONFIG, paths: { state: 'kept' } }))
-    disk.write(`${ACME_HOME}/kept/hires.jsonl`, `${API_HIRE_LINE}\n`)
-    disk.reads.length = 0
-
-    const read = await folder.read(null)
-    expect(disk.reads).toEqual([ACME_CONFIG_PATH, `${ACME_HOME}/kept/hires.jsonl`])
-    expect([read?.renames, read?.hires]).toEqual([[], [API_HIRE]])
-  })
-
-  test("reads the week file in its state folder, again only when its stamp moves, from the new state folder when the config moves it; a damaged one, or one in a format it cannot read, as none", async () => {
-    const disk = teamsDisk()
-    const week = `${ACME_STATE}/usage/team.week.json`
-    disk.write(week, weekText(TEAM_WEEK_FORMAT))
-    const folder = new TeamFolder(disk, TEAMS, 'acme', null)
-    expect((await folder.read(null))?.week).toEqual(ACME_WEEK)
-    expect(disk.reads).toContain(week)
-
-    disk.reads.length = 0
-    expect((await folder.read(null))?.week).toEqual(ACME_WEEK)
-    expect(disk.reads).toEqual([])
-
-    disk.write(week, '{ not json')
-    expect((await folder.read(null))?.week).toBe(null)
-    disk.write(week, weekText(TEAM_WEEK_FORMAT + 1))
-    expect((await folder.read(null))?.week).toBe(null)
-
-    disk.write(ACME_CONFIG_PATH, JSON.stringify({ ...ACME_CONFIG, paths: { state: 'kept' } }))
-    disk.write(`${ACME_HOME}/kept/usage/team.week.json`, weekText(TEAM_WEEK_FORMAT))
-    expect((await folder.read(null))?.week).toEqual(ACME_WEEK)
-  })
-
-  test("reads a format 3 week file with where the week counts from, a format 2 one with its account and limits and no start, and a format 1 one as naming no account and no stretch", async () => {
-    const disk = teamsDisk()
-    const week = `${ACME_STATE}/usage/team.week.json`
-    const limits = [{ start: NOW - 2 * HOUR, end: NOW - HOUR }]
-    disk.write(week, JSON.stringify({ v: 3, ...ACME_WEEK, limits }))
-    const folder = new TeamFolder(disk, TEAMS, 'acme', null)
-    expect((await folder.read(null))?.week).toEqual({ ...ACME_WEEK, limits })
-
-    const { account, usedPct, plannedPct, accountUsedPct, resetsAt, at } = ACME_WEEK
-    disk.write(week, JSON.stringify({ v: 2, account, usedPct, plannedPct, accountUsedPct, resetsAt, at, limits }))
-    expect((await folder.read(null))?.week).toEqual({ ...ACME_WEEK, start: undefined, limits })
-
-    disk.write(week, JSON.stringify({ v: 1, usedPct, plannedPct, accountUsedPct, resetsAt, at }))
-    expect((await folder.read(null))?.week).toEqual({ ...ACME_WEEK, account: undefined, start: undefined })
-  })
-
-  test('no config file, or one teamrig refuses, reads as no team; a read that fails throws, and the next one tries again', async () => {
-    const disk = new MemoryFiles()
-    const folder = new TeamFolder(disk, TEAMS, 'acme', null)
-    expect(await folder.read(null)).toBeNull()
-    expect(disk.reads).toEqual([])
-
-    disk.write(ACME_CONFIG_PATH, '{ not json')
-    expect(await folder.read(null)).toBeNull()
-
-    disk.write(ACME_CONFIG_PATH, JSON.stringify(ACME_CONFIG))
-    disk.failNextRead = 'EBUSY: resource busy or locked'
-    expect(await failure(() => folder.read(null))).toBe('EBUSY: resource busy or locked')
-    expect((await folder.read(null))?.config).toEqual(configOf(ACME_CONFIG))
-  })
-
-  test('its last read that worked, for a failed read to fall back on: none before one, its own parts as given now, none once its config is refused', async () => {
-    const disk = teamsDisk()
-    const folder = new TeamFolder(disk, TEAMS, 'acme', null)
-    expect(folder.lastRead(OWN)).toBeNull()
-    await folder.read(OWN)
-
-    disk.write(ACME_CONFIG_PATH, JSON.stringify({ ...ACME_CONFIG, sessions: ['lead'] }))
-    disk.failNextRead = BUSY
-    expect(await failure(() => folder.read(OWN))).toBe(BUSY)
-    expect(folder.lastRead(GROWN)).toEqual({ ...ACME_READ, ...GROWN_PARTS })
-    expect(folder.lastRead(null)).toEqual({ ...ACME_READ, tasks: null, ownerCards: null, taskCounts: null })
-
-    disk.write(ACME_CONFIG_PATH, '{ not json')
-    expect(await folder.read(OWN)).toBeNull()
-    expect(folder.lastRead(OWN)).toBeNull()
-  })
-})
 
 /** The week of a written tree's root team; undefined for a view that holds no team tree. */
 function rootWeek(view: TeamView | undefined): TeamWeek | null | undefined {
@@ -190,7 +55,7 @@ function rootWeek(view: TeamView | undefined): TeamWeek | null | undefined {
 }
 
 /** The view of the tree teamrig serves an acme pane over `reads`, each read's register and week with it. */
-function treeView(reads: readonly TeamRead[], now = NOW): TeamView {
+function treeView(reads: readonly TeamFixture[], now = NOW): TeamView {
   return { kind: 'tree', root: teamTree(treeInput(reads, 'acme', now)), failures: [] }
 }
 
@@ -251,7 +116,7 @@ describe('LiveTeam', () => {
     await live.refresh()
     expect(views).toEqual([treeView([ACME_READ, TOOLS_READ])])
 
-    const grown: TeamRead = { ...TOOLS_READ, config: configOf({ ...TOOLS_CONFIG, sessions: ['boss', 'dev', 'qa'] }) }
+    const grown: TeamFixture = { ...TOOLS_READ, config: configOf({ ...TOOLS_CONFIG, sessions: ['boss', 'dev', 'qa'] }) }
     held.read = sessionsReadOf([ACME_READ, grown], 'acme')
     await live.refresh()
     expect(views.at(-1)).toEqual(treeView([ACME_READ, grown]))
