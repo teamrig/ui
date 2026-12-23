@@ -33,7 +33,7 @@ import { standingOut, type AreaGroup, type AreaStats } from './core/read/index'
 import { BY_ID, Fields, isList, leftOutLine, listOf, type BodyRead } from './document-fields'
 import type { ReadDocument } from './read-document'
 import { areaListKey, type AreaLists } from './stats-areas'
-import { STATUSES } from './tasks-document'
+import { TASK_STATUSES } from './task-words'
 
 /** Each Health count's tasks as slim rows, in the order teamrig served them. */
 export type StatsLists = Readonly<Record<StatsListKind, readonly StatsListRow[]>>
@@ -90,7 +90,7 @@ function rowOf(team: string): (task: Fields) => StatsListRow {
     id: task.text('id'),
     title: task.part('title').text('text'),
     owner: task.text('owner'),
-    status: task.oneOf<TaskStatus>('status', STATUSES, 'open'),
+    status: task.oneOf<TaskStatus>('status', TASK_STATUSES, 'open'),
     priority: task.number('priority'),
     due: task.textOrNull('due'),
   })

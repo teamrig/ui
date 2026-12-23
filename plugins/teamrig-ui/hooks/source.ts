@@ -16,7 +16,6 @@ import {
   readRenames,
   readSnapshotText,
   Roster,
-  taskNumber,
   unreadOf,
   workingSetPlan,
   type ConfigRead,
@@ -36,6 +35,7 @@ import { teamLeads } from './leads'
 import { rowOf } from './log'
 import type { TeamFiles } from './places'
 import { NO_TASK_COUNTS, taskCountsOf } from './task-counts'
+import { taskNumber } from './task-words'
 import { isActive } from './view'
 import { workMarks } from './work'
 
