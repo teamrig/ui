@@ -11,9 +11,9 @@ export const TASK_STATUSES: Readonly<Record<TaskStatus, true>> = { open: true, '
 /** The statuses of a task that still needs its owner, typed so any status can be looked up in it. */
 export const ACTIVE_STATUSES: readonly TaskStatus[] = STATS_ACTIVE_STATUSES
 
-/** Whether a served status is one the pane knows. */
-export function isTaskStatus(value: string | undefined): value is TaskStatus {
-  return value !== undefined && isOneOf(TASK_STATUSES, value)
+/** Whether a served status is one the pane knows; a plan need whose task no register holds is served with null. */
+export function isTaskStatus(value: string | null | undefined): value is TaskStatus {
+  return value !== undefined && value !== null && isOneOf(TASK_STATUSES, value)
 }
 
 /** The id of the blocker level, the one above p0. */
