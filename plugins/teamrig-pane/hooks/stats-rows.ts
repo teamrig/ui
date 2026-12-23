@@ -28,7 +28,6 @@ import type {
   StatsScope,
   StatsView,
 } from '../types'
-import { priorityText } from './core/read/index'
 import { storedDueWords } from './meta'
 import { indentOf, META_LINES, SEPARATOR, single, TITLE_LINES, titleRow, type Block, type Row, type Span, type StatsPress } from './rows'
 import { activeChart, bar, BURN_GLYPH, burnUpChart, FLOW_GLYPH, flowChart, type BurnSeries, type Chart, type LineSeries } from './stats-chart'
@@ -36,6 +35,7 @@ import { goalBlocks } from './stats-goals'
 import { daysText, HANG, INDENT, rangeLabel, sectionBlock, signed, VIEW } from './stats-parts'
 import { sectionBlocks } from './stats-sections'
 import { AREA_MEASURE_LABELS, LONG_WAIT_DAYS, STATS_RANGES } from './stats-terms'
+import { priorityText } from './task-words'
 import type { TeamWeek } from './team'
 import { failureBlock, weekPct } from './team-rows'
 import type { Tone } from './tone'

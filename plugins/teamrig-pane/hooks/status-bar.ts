@@ -10,11 +10,12 @@
 // it; the filtered segment and count draw bold, a dim line under the counts says so. With no filter on, that dim line
 // says a count is a press instead (HINT_TEXT). Pure data: register.tsx draws the pieces and keeps the filter.
 import type { BarStatus, Snapshot, TaskRow } from '../types'
-import { ACTIVE_STATUSES, type TimeZone } from './core/read/index'
+import type { TimeZone } from './core/read/index'
 import { wrapRow } from './layout'
 import { listedTasks } from './meta'
 import { treeOf } from './plan-tree'
 import type { Span } from './rows'
+import { ACTIVE_STATUSES } from './task-words'
 import type { Tone } from './tone'
 import { cells } from './width'
 import { dayOf, type Clock } from './zone'

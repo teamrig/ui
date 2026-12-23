@@ -6,7 +6,7 @@
 // sessions document read yet a word is refused with that reason. Pure.
 import type { TeamLeads } from '../types'
 import { USAGE } from './command'
-import { SESSION_NAME } from './core/read/index'
+import { SESSION_NAME } from './session-names'
 import type { SessionRow, SessionsRead } from './sessions-document'
 
 /** The session's id, or the answer the command gives instead: why no session was pinned. */

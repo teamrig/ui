@@ -2,12 +2,12 @@
 // register.tsx only lays them out. The order and the due are teamrig's own: plan order on the effective due, read
 // from the plan the snapshot carries (plan-tree.ts treeOf).
 import type { BarStatus, Snapshot, TaskRow } from '../types'
-import { ACTIVE_STATUSES } from './core/read/index'
 import { sameLeads } from './leads'
 import { listedTasks, metaText, whenWords } from './meta'
 import { treeOf, type PlanTree } from './plan-tree'
 import { inboxShown } from './inbox'
 import { barCounts, barStatusOf, isFinishedOn, type BarCounts } from './status-bar'
+import { ACTIVE_STATUSES } from './task-words'
 import { clockOf, dayOf, momentWords } from './zone'
 
 /** At most this many tasks done today are listed, and this many asked of others; the heading counts them all. */

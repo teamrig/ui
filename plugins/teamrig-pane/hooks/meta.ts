@@ -8,10 +8,11 @@
 // snapshot's clock. Pure: the words change with the clock and the other tasks' statuses, so view.ts's sameView compares
 // them to know when a poll must redraw.
 import type { TaskRow, TaskStatus } from '../types'
-import { ACTIVE_STATUSES, dueTime, priorityText, TimeZone, unfinishedAfter, waitText, type WaitContext } from './core/read/index'
+import { dueTime, TimeZone, unfinishedAfter, waitText, type WaitContext } from './core/read/index'
 import type { PlanDue, PlanNeeder } from './plan-document'
 import type { PlanTree } from './plan-tree'
 import type { Span } from './rows'
+import { ACTIVE_STATUSES, priorityText } from './task-words'
 import type { Tone } from './tone'
 import { dayOf, type Clock } from './zone'
 

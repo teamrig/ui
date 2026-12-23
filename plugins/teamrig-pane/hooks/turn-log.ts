@@ -12,9 +12,10 @@
 // a file that moved. While the Log view shows, a POLL_MS poll reads what it shows again, writing only what changed.
 // Reads files only: no git, no model.
 import type { LogConversation, LogList, LogOpening, LogPage, LogRead, TurnEntry } from '../types'
-import { parseEntry, SESSION_NAME } from './core/read/index'
+import { parseEntry } from './core/read/index'
 import { messageOf } from './errors'
 import { POLL_MS, type Timer } from './live'
+import { SESSION_NAME } from './session-names'
 import { turnParts } from './turn-text'
 
 const HOUR_MS = 3_600_000

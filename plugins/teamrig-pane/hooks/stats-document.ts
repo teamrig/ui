@@ -6,8 +6,8 @@
 // pane does not know, is left out and told in one line; a count still shows what teamrig counted. A level or a goal
 // state a later minor adds reads as the nearest the pane draws (`warn`, `at risk`), since a tile must draw some colour.
 // Every other field is read whole or the document is unreadable: a number standing in for one teamrig did not serve
-// would be drawn as if it had. One team is counted, so the fold's per-team part is that team's `all`. Whether an area
-// stands out is teamrig's own rule (core standingOut), never worked out again here. Pure.
+// would be drawn as if it had. One team is counted, so the fold's per-team part is that team's `all`. Which areas stand
+// out is marked from the cells' levels (stats-areas.ts). Pure.
 import type {
   AreaMeasure,
   GoalState,
@@ -28,12 +28,10 @@ import type {
   TaskStatus,
   TeamPart,
 } from '../types'
-// Only teamrig's standing-out rule and the shape it reads come from the core copy, till the document serves the mark.
-import { standingOut, type AreaGroup, type AreaStats } from './core/read/index'
 import { BY_ID, Fields, isList, leftOutLine, listOf, type BodyRead } from './document-fields'
 import type { ReadDocument } from './read-document'
-import { areaListKey, type AreaLists } from './stats-areas'
-import { STATUSES } from './tasks-document'
+import { areaListKey, markStandingOut, type AreaLists } from './stats-areas'
+import { TASK_STATUSES } from './task-words'
 
 /** Each Health count's tasks as slim rows, in the order teamrig served them. */
 export type StatsLists = Readonly<Record<StatsListKind, readonly StatsListRow[]>>
@@ -90,7 +88,7 @@ function rowOf(team: string): (task: Fields) => StatsListRow {
     id: task.text('id'),
     title: task.part('title').text('text'),
     owner: task.text('owner'),
-    status: task.oneOf<TaskStatus>('status', STATUSES, 'open'),
+    status: task.oneOf<TaskStatus>('status', TASK_STATUSES, 'open'),
     priority: task.number('priority'),
     due: task.textOrNull('due'),
   })
@@ -189,10 +187,8 @@ function goalsOf(goals: Fields, rows: Rows, today: string): StatsGoals {
   return { today, offGoal: goals.number('offGoal'), doneInRange: goals.number('doneInRange'), goals: goals.parts('goals').map(goal => goalOf(goal, rows)) }
 }
 
-/** One area read, with its cells' rows set in `lists` under each cell's key. */
-type AreaRead = { readonly area: Omit<StatsArea, 'standsOut'>; readonly levels: Readonly<Record<AreaMeasure, HealthLevel>> }
-
-function areaOf(area: Fields, rows: Rows, lists: Map<string, readonly StatsListRow[]>): AreaRead {
+/** One area read, not yet marked, with its cells' rows set in `lists` under each cell's key. */
+function areaOf(area: Fields, rows: Rows, lists: Map<string, readonly StatsListRow[]>): Omit<StatsArea, 'standsOut'> {
   const team = area.text('team')
   const session = area.textOrNull('session')
   const cells = area.part('cells')
@@ -203,35 +199,16 @@ function areaOf(area: Fields, rows: Rows, lists: Map<string, readonly StatsListR
     return { value: served.number('value'), usual: served.number('usual'), level: levelOf(served), listed: listed.length }
   }
   const read = { bugs: cell('bugs'), p1: cell('p1'), p1Late: cell('p1Late'), low: cell('low'), waits: cell('waits') }
-  return {
-    area: { team, session, active: area.number('active'), cells: read },
-    levels: { bugs: read.bugs.level, p1: read.p1.level, p1Late: read.p1Late.level, low: read.low.level, waits: read.waits.level },
-  }
+  return { team, session, active: area.number('active'), cells: read }
 }
 
-/**
- * The areas of one kind, each marked as teamrig's standingOut marks it. The rule reads only the cells' levels, so it is
- * asked over the areas with no tasks: their rows are the view's, not the fold's.
- */
+/** The areas of one kind and their medians, each area marked by whether it stands out. */
 function groupOf(group: Fields, rows: Rows, lists: Map<string, readonly StatsListRow[]>): StatsAreaGroup {
-  const median = group.part('median')
-  const reads = group.parts('areas').map(area => areaOf(area, rows, lists))
-  const asked: AreaStats[] = reads.map(({ area, levels }) => ({
-    team: area.team,
-    session: area.session,
-    active: area.active,
-    cells: { bugs: bare(area.cells.bugs, levels.bugs), p1: bare(area.cells.p1, levels.p1), p1Late: bare(area.cells.p1Late, levels.p1Late), low: bare(area.cells.low, levels.low), waits: bare(area.cells.waits, levels.waits) },
-  }))
-  const core: AreaGroup = { areas: asked, median: medianOf(median) }
-  const out = new Set(standingOut(core))
-  return { median: core.median, areas: reads.map(({ area }, index) => ({ ...area, standsOut: asked[index] !== undefined && out.has(asked[index]) })) }
+  const areas = group.parts('areas').map(area => areaOf(area, rows, lists))
+  return { median: medianOf(group.part('median')), areas: markStandingOut(areas) }
 }
 
-function bare(cell: StatsAreaCell, level: HealthLevel): AreaStats['cells'][AreaMeasure] {
-  return { value: cell.value, usual: cell.usual, level, tasks: [] }
-}
-
-function medianOf(median: Fields): AreaGroup['median'] {
+function medianOf(median: Fields): StatsAreaGroup['median'] {
   return {
     bugs: median.number('bugs'),
     p1: median.number('p1'),
