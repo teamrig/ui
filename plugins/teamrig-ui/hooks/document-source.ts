@@ -150,8 +150,13 @@ export class DocumentSource implements SnapshotSource {
    * (T7624: a tab teamrig starts records its conversation after the pane's first read).
    */
   private selfRevision: string | null = null
-  /** When a run last asked the sessions for `self` while the area was unknown; null for never. */
+  /** When a run last asked the sessions for `self` while the area was unknown or moved; null for never since it moved. */
   private selfAskedAt: number | null = null
+  /**
+   * Whether the area the files name moved since a run last answered `self`: the tab was bound, or bound to another
+   * session (T7715). `ownSelf` is drawn until a run answers, so a failed one leaves the tab on the session it had.
+   */
+  private isSelfStale = false
   /** The index revision each published file that could not be read was at: a run read it, and that file is not tried again until it moves. */
   private readonly fellBack = new Map<PolledName, string>()
   /** The area and index revision a run last read the inbox for: one the index marks the same is not read again. */
@@ -238,6 +243,10 @@ export class DocumentSource implements SnapshotSource {
   async poll(input: PollInput): Promise<Snapshot | null> {
     const moved = await this.files.pollFiles(input)
     if (moved !== null) this.base = moved.snapshot
+    if (moved?.isAreaMoved === true) {
+      this.isSelfStale = true
+      this.selfAskedAt = null
+    }
     const base = this.base
     if (base === null) return null
     const index = await this.publishedIndex(input)
@@ -313,13 +322,15 @@ export class DocumentSource implements SnapshotSource {
   }
 
   /**
-   * Whether a run asks the sessions for `self` now: the conversation's session is unknown, the sessions held moved
-   * past the revision it was last asked at (a published file, which names no `self`), and no run asked within
-   * READ_EVERY_MS. A tab teamrig starts is so bound within a minute of its record, not at the next whole read.
+   * Whether a run asks the sessions for `self` now: the area the files name moved since a run answered it, or the
+   * conversation's session is unknown and the sessions held moved past the revision it was last asked at (a published
+   * file, which names no `self`); and no run asked within READ_EVERY_MS, or since that move. A tab teamrig wakes or
+   * opens is so bound in the poll that sees its mark (T7715), and one with a start record alone within a minute of it.
    */
   private isSelfDue(now: number): boolean {
     const askedAt = this.selfAskedAt
-    return this.ownSelf === null && this.sessions.revision !== this.selfRevision && (askedAt === null || now - askedAt >= READ_EVERY_MS)
+    const isUnknown = this.ownSelf === null && this.sessions.revision !== this.selfRevision
+    return (this.isSelfStale || isUnknown) && (askedAt === null || now - askedAt >= READ_EVERY_MS)
   }
 
   /** Whether the plan held went past its validUntil and no run read it within READ_EVERY_MS. */
@@ -436,6 +447,7 @@ export class DocumentSource implements SnapshotSource {
       if (name === 'sessions' && !document.isUnchanged && this.sessions.trouble === null) {
         this.ownSelf = this.sessions.value?.self ?? null
         this.selfRevision = this.sessions.revision
+        this.isSelfStale = false
       }
     }
     if (minor >= 0) this.servedMinor = minor
@@ -445,11 +457,12 @@ export class DocumentSource implements SnapshotSource {
   /**
    * The revision to hand back for `name`; the inbox's only when it is held for the session asked as, and the plan's
    * only before its `validUntil`: its revision covers what it was built from, never the clock, so past that moment
-   * teamrig would answer `unchanged` for a plan the time alone has moved.
+   * teamrig would answer `unchanged` for a plan the time alone has moved. The sessions' is none while `self` is
+   * stale, so the answer always names it.
    */
   private revisionOf(name: PolledName, session: string | null, now: number): string | null {
     if (name === 'tasks') return this.tasks.revision
-    if (name === 'sessions') return this.sessions.revision === this.selfRevision ? this.selfRevision : null
+    if (name === 'sessions') return !this.isSelfStale && this.sessions.revision === this.selfRevision ? this.selfRevision : null
     if (name === 'config') return this.config.revision
     if (name === 'steps') return this.steps.revision
     if (name === 'plan') {
