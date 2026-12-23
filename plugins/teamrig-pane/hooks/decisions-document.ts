@@ -9,7 +9,7 @@
 import type { CallCategory, CallChange, CallKind, CallRow, DecisionsRead, HoldKind, HoldRow } from '../types'
 import { Fields, isList, leftOutLine, listOf, type BodyRead } from './document-fields'
 import type { ReadDocument } from './read-document'
-import { STATUSES } from './tasks-document'
+import { TASK_STATUSES } from './task-words'
 
 const KINDS: Readonly<Record<CallKind, true>> = { owner: true, lead: true }
 
@@ -39,7 +39,7 @@ function rowOf(call: Fields): CallRow {
     changes: call.parts('changes').map(changeOf),
     why: call.textOrNull('why'),
     ownerSet: call.flag('ownerSet'),
-    outcome: call.oneOfOrNull('outcome', STATUSES),
+    outcome: call.oneOfOrNull('outcome', TASK_STATUSES),
   }
 }
 

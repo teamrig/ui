@@ -10,10 +10,11 @@
 // older ones (teamrig's `list --status done` reads the register's whole history). register.tsx draws the week steps
 // (‹ prev, next ›) over it. Pure.
 import type { Snapshot, TaskRow, ViewMode } from '../types'
-import { doneGroupTitle, priorityText, URGENT_PRIORITY, type DoneGroupKind, type TimeZone } from './core/read/index'
+import { doneGroupTitle, URGENT_PRIORITY, type DoneGroupKind, type TimeZone } from './core/read/index'
 import { doneWeek, weekClockOf, type DoneDay, type DoneWeek } from './done'
 import { clockWords, dayWords, storedDayWords } from './meta'
 import { FOLDED_MARK, GLYPH, GLYPH_COLOR, indentOf, OPEN_MARK, problemBlocks, readingBlock, single, TITLE_GAP, type Block, type Row, type Span } from './rows'
+import { priorityText } from './task-words'
 
 /** The command that lists the finished tasks the pane no longer holds. */
 export const OLDER_DONE_COMMAND = 'teamrig list --status done,dropped'
