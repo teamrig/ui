@@ -1,13 +1,13 @@
-// Teams as teamrig's readers hand them to the Teams tab's model (hooks/team.ts): a root team with a sub-lead, hires,
+// Teams the specs of the Teams tab's model (hooks/team.ts) have teamrig serve: a root team with a sub-lead, hires,
 // retires and renames, its child team, and another root team; none with a week file, which weekFile makes.
-import type { TaskCounts, TaskRow } from '../types'
+import type { SessionOwnerCards, TaskCounts, TaskRow } from '../types'
 import { configReader } from '../hooks/config-read'
-import { readRegister, type HireRecord, type KitConfig, type Rename, type RetireRecord, type TeamWeekSummary } from '../hooks/core/read/index'
+import { readRegister, type HireRecord, type HiringRecord, type KitConfig, type Rename, type RetireRecord, type TeamWeekSummary } from '../hooks/core/read/index'
 import { rowOf } from '../hooks/log'
 import { taskCountsOf } from '../hooks/task-counts'
 import { parseDocument } from '../hooks/read-document'
 import { sessionsOf, type SessionsRead } from '../hooks/sessions-document'
-import { teamTree, type TeamRead, type TeamRegister, type TeamTreeNode, type TreeInput } from '../hooks/team'
+import { teamTree, type TeamRegister, type TeamTreeNode, type TreeInput } from '../hooks/team'
 import { HOUR, NOW, createLine, iso, statusLine } from './fixtures'
 import { sessionsDocument } from './served-documents'
 import { servedSessions } from './served-sessions'
@@ -70,11 +70,23 @@ const ACME_REGISTER = [
 /** acme's register counted by owner: api 1 done and 1 verifying of 4, web 1, its dropped one counted nowhere. */
 export const ACME_COUNTS = countsOf(...ACME_REGISTER)
 
-/**
- * A team's files as the pane's folder reader hands them over, and, as teamrig alone knows them, its sessions' unread
- * inbox lines by id (those that ever marked their inbox read; none when left out).
- */
-export type TeamFixture = TeamRead & { readonly unread?: ReadonlyMap<string, number> }
+/** One team a spec sets up: what teamrig reads of its folder, and what the pane adds of its own team's register. */
+export type TeamFixture = {
+  readonly team: string
+  readonly config: KitConfig
+  readonly renames: readonly Rename[]
+  readonly hires: readonly HiringRecord[]
+  /** Its own week, its child teams' apart; null for none. */
+  readonly week: TeamWeekSummary | null
+  /** The team's register tasks; null for a peer team, whose register the pane does not read, as the next two. */
+  readonly tasks: readonly TaskRow[] | null
+  /** Each session's cards on the owner, by id, a session with none absent. */
+  readonly ownerCards: Readonly<Record<string, SessionOwnerCards>> | null
+  /** Each session's tasks counted, a session with none absent. */
+  readonly taskCounts: TaskCounts | null
+  /** Its sessions' unread inbox lines by id, those that ever marked their inbox read; none when left out. */
+  readonly unread?: ReadonlyMap<string, number>
+}
 
 /**
  * Team acme: lead over web and ops, web a sub-lead over api and ui; ops the security reviewer. ui was hired, and
@@ -117,7 +129,7 @@ export const ACME: TeamFixture = {
 }
 
 /** Team tools, a child team of acme: boss over dev. */
-export const TOOLS: TeamRead = {
+export const TOOLS: TeamFixture = {
   team: 'tools',
   config: configOf({ team: { id: 'tools', parent: 'acme' }, sessions: ['boss', 'dev'], roles: { lead: 'boss' } }),
   renames: [],
@@ -129,7 +141,7 @@ export const TOOLS: TeamRead = {
 }
 
 /** Another root team on the machine: another project. */
-export const OTHER: TeamRead = {
+export const OTHER: TeamFixture = {
   team: 'other',
   config: configOf({ team: { id: 'other' }, sessions: ['lead'], roles: { lead: 'lead' } }),
   renames: [],

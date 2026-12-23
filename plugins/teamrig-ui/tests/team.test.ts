@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
-import { foundRows, sessionKey, teamRows, teamTree, type SessionFacts, type TeamRead, type TeamRow, type TeamTreeNode } from '../hooks/team'
+import { foundRows, sessionKey, teamRows, teamTree, type SessionFacts, type TeamRow, type TeamTreeNode } from '../hooks/team'
 import { HOUR, NOW } from './fixtures'
 import type { SessionRow } from '../hooks/sessions-document'
-import { ACME, ACME_COUNTS, OTHER, TOOLS, WEEK_RESET, configOf, hire, retire, treeInput, treeOf, weekFile } from './team-fixtures'
+import { ACME, ACME_COUNTS, OTHER, TOOLS, WEEK_RESET, configOf, hire, retire, treeInput, treeOf, weekFile, type TeamFixture } from './team-fixtures'
 
 /** One line per row: indented by depth, ▾ open, ▸ closed, · nothing under it, then the node. */
 function outline(rows: readonly TeamRow[]): string[] {
@@ -208,8 +208,8 @@ describe('teamTree', () => {
   })
 
   test('teams whose parents go round a loop: the tree starts at the own team and walks each team once', () => {
-    const a: TeamRead = { ...OTHER, team: 'a', config: configOf({ team: { id: 'a', parent: 'b' }, sessions: ['lead'], roles: { lead: 'lead' } }) }
-    const b: TeamRead = { ...OTHER, team: 'b', config: configOf({ team: { id: 'b', parent: 'a' }, sessions: ['lead'], roles: { lead: 'lead' } }) }
+    const a: TeamFixture = { ...OTHER, team: 'a', config: configOf({ team: { id: 'a', parent: 'b' }, sessions: ['lead'], roles: { lead: 'lead' } }) }
+    const b: TeamFixture = { ...OTHER, team: 'b', config: configOf({ team: { id: 'b', parent: 'a' }, sessions: ['lead'], roles: { lead: 'lead' } }) }
     expect(outline(teamRows(treeOf([a, b], 'a'), NONE))).toEqual(['▾ team a', '  · lead', '  ▾ team b', '    · lead'])
   })
 
