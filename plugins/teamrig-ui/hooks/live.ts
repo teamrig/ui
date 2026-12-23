@@ -10,9 +10,9 @@
 // Neither a refresh nor the tick ever rejects: a failed poll or tick shows as the pane's problem over the last good
 // tasks, and when even that write fails the pane stays as last drawn and the next poll tries again.
 import type { Snapshot } from '../types'
-import { SESSION_NAME } from './core/read/index'
 import { messageOf } from './errors'
 import type { SnapshotSource } from './document-source'
+import { SESSION_NAME } from './session-names'
 import type { StreamMarks } from './source'
 import { sameView } from './view'
 

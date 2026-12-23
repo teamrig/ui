@@ -1,14 +1,14 @@
 // The session title (T824): whose pane this is, so with several panes open across tabs a glance tells them apart.
 // The pane's first line, in every view and page, names the session as the tab titles do (T937): its team once, in
 // brackets, then its name on the team (from the team's config and rename log: source.ts) without the team's prefix,
-// `[acme] tr-pane`, worded by teamrig's own sessionDisplay so the two cannot drift; the area id is left out (T935: it
-// read as unclear). Docked, it heads the header that stays put while the body scrolls (frame.ts); the band above the
+// `[acme] tr-pane`, worded by sessionDisplay as teamrig words it; the area id is left out (T935: it read as unclear).
+// Docked, it heads the header that stays put while the body scrolls (frame.ts); the band above the
 // prompt leads its banner with the name alone (banner.ts). A pinned area is the area the pane shows, so the title
 // names it and says it is pinned.
 // Pure: spans that register.tsx draws on one line, cut at the pane's width.
 import type { Snapshot } from '../types'
-import { sessionDisplay } from './core/read/index'
 import type { Span } from './rows'
+import { sessionDisplay } from './session-names'
 
 /** What the title reads from a snapshot. */
 export type TitleNames = Pick<Snapshot, 'area' | 'areaSource' | 'areaName' | 'team'>

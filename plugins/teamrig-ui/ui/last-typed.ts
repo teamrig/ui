@@ -4,9 +4,9 @@
 // missing, damaged or other-format file reads as no record. The format is teamrig's own, copied into hooks/core, so a
 // format change reaches the pane with the next core sync instead of a parser of its own falling behind (T5126).
 import { LAST_TYPED_FILE, parseLastTyped as parseRecord, type LastTyped } from '../hooks/core/sessions/last-typed-format'
-import { SESSION_NAME } from '../hooks/core/read/index'
 import { TEAM_ID } from '../hooks/places'
 import type { Files } from '../hooks/source'
+import { SESSION_NAME } from '../hooks/session-names'
 
 export type { LastTyped }
 
