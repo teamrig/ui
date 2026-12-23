@@ -6,30 +6,8 @@
 // while they share one reset. Pure: the source holds the document and reads the weeks, this turns them into nodes,
 // teamRows into the rows a drawing shows.
 import type { SessionOwnerCards, SessionTaskCounts, TaskCounts, TaskRow } from '../types'
-import type { HiringRecord, KitConfig, Rename, Roster, TeamWeekSummary } from './core/read/index'
+import type { Roster, TeamWeekSummary } from './core/read/index'
 import type { SessionHire, SessionLaunch, SessionRetire, SessionRow, SessionsRead, TeamRow as ServedTeam } from './sessions-document'
-
-/** One team's files as read: its id (its folder name), its config, its rename log, its hire log and its week file. */
-export type TeamRead = {
-  readonly team: string
-  readonly config: KitConfig
-  readonly renames: readonly Rename[]
-  readonly hires: readonly HiringRecord[]
-  /** Its own week as teamrig's budget hooks last wrote it (team.week.json), its child teams' apart; null for none or one teamrig cannot read. */
-  readonly week: TeamWeekSummary | null
-  /** The team's register tasks, for each session's current tasks; null when the pane does not read that register. */
-  readonly tasks: readonly TaskRow[] | null
-  /**
-   * Each session's cards on the owner, by id (Snapshot.ownerCards), a session with none absent; null when the pane
-   * does not read the team's register (a peer team's).
-   */
-  readonly ownerCards: Readonly<Record<string, SessionOwnerCards>> | null
-  /**
-   * Each session's tasks counted (Snapshot.taskCounts), a session with none absent; null when the pane does not read
-   * the team's register (a peer team's).
-   */
-  readonly taskCounts: TaskCounts | null
-}
 
 /** A role a team config gives a session (`roles`), as teamrig's Roster names it. */
 export type Role = ReturnType<Roster['rolesOf']>[number]
