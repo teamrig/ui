@@ -10,7 +10,6 @@
 // environment's TEAMRIG_SESSION, else the session the person last typed in (last-typed.ts, T5101), else the one
 // teamrig finds for the asker. Runs the CLI and reads files only.
 import { NO_FEED } from '../hooks/change-feed'
-import { SESSION_NAME } from '../hooks/core/read/index'
 import { TaskDetails, type RefPlaces } from '../hooks/details'
 import { DocumentSource } from '../hooks/document-source'
 import { HELD_DAYS } from '../hooks/done'
@@ -24,6 +23,7 @@ import { PublishedReader } from '../hooks/published-documents'
 import { RefFileReader } from '../hooks/ref-file'
 import { Refresher } from '../hooks/refresher'
 import { FollowedAsker, registerSubject, registerWatch, type HeldDocuments } from '../hooks/register-subject'
+import { SESSION_NAME } from '../hooks/session-names'
 import { registerPaths, TaskRegisterSource, type Files } from '../hooks/source'
 import { spawnFeed } from '../hooks/spawn-feed'
 import type { SpawnStream } from '../hooks/spawn-stream'
