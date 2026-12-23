@@ -689,7 +689,7 @@ export type StatsAreaCell = {
   readonly listed: number
 }
 
-/** A team's or session's numbers, each cell slim, and whether teamrig says it stands out (core standingOut). */
+/** A team's or session's numbers, each cell slim, and whether it stands out (hooks/stats-areas.ts). */
 export type StatsArea = {
   readonly team: string
   /** Null for a whole team, its sessions summed. */
