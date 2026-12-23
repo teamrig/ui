@@ -19,7 +19,7 @@ describe("the pane's task words", () => {
 
   test('knows each status, and no other word, an object key or a missing one', () => {
     for (const status of CORE_TASK_STATUSES) expect(isTaskStatus(status)).toBe(true)
-    for (const other of ['blocked', 'Open', '', 'toString', undefined]) {
+    for (const other of ['blocked', 'Open', '', 'toString', undefined, null]) {
       expect(isTaskStatus(other)).toBe(false)
       expect(isCoreTaskStatus(other)).toBe(false)
     }
