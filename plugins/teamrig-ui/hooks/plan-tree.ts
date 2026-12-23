@@ -5,8 +5,9 @@
 // failed read) is not parked, holds no rank, works to its own due and lists after the placed ones by number; nothing
 // is read from the register's files in its place. Pure.
 import type { TaskRow, TaskStatus, TeamLeads } from '../types'
-import { dueTime, isTaskStatus, taskNumber, type WaitContext } from './core/read/index'
+import { dueTime, type WaitContext } from './core/read/index'
 import type { PlanDue, PlannedTask, PlanNeeder, PlanRead } from './plan-document'
+import { isTaskStatus, taskNumber } from './task-words'
 import { zoneNamed } from './zone'
 
 const HOUR_MS = 3_600_000

@@ -8,14 +8,14 @@
 // instead, as the interface says a reader may: a type it does not know reads as a task, and a wait of a kind it does
 // not know is not drawn. Rows come back ordered by the number in their id, as the fold's are. An `unchanged` answer
 // holds no tasks, so it is never handed here. Pure.
-import type { AnswerRow, DecisionRow, TaskItem, TaskRow, TaskStatus, WaitRow } from '../types'
+import type { AnswerRow, DecisionRow, TaskItem, TaskRow, WaitRow } from '../types'
 import { Fields, isList, isOneOf, leftOutLine, type BodyRead } from './document-fields'
 import { pageOf } from './links'
 import { isRecord, type ReadDocument } from './read-document'
+import { TASK_STATUSES } from './task-words'
 
 // Each list is typed by the contract's own union, so a status, verdict or type the contract gains or drops fails the
 // typecheck here until the list follows.
-export const STATUSES: Readonly<Record<TaskStatus, true>> = { open: true, 'in-progress': true, verifying: true, waiting: true, done: true, dropped: true }
 const VERDICTS: Readonly<Record<AnswerRow['verdict'], true>> = { approved: true, declined: true }
 const TYPES: Readonly<Record<NonNullable<TaskRow['type']>, true>> = { task: true, bug: true, design: true }
 
@@ -88,7 +88,7 @@ function rowOf(task: Fields): TaskRow {
     type: typeOf(task.textOrNull('type')),
     critical: task.flag('critical'),
     due: task.textOrNull('due'),
-    status: task.oneOf('status', STATUSES, 'open'),
+    status: task.oneOf('status', TASK_STATUSES, 'open'),
     note: task.textOrNull('note'),
     proof: task.textOrNull('proof'),
     evidence: task.textOrNull('evidence'),

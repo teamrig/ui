@@ -10,12 +10,12 @@
 // that session. Every number is teamrig's stats fold of the scope and range (stats-source.ts). Pure.
 import type { PersonDone, Spread, StatsBand, StatsListKind, StatsRange, StatsView, TeamStats, WaitKind, WorkSource } from '../types'
 import { joined } from './card'
-import { priorityText } from './core/read/index'
 import { SEPARATOR, type Block, type Row, type Span } from './rows'
 import { BOTTLENECKS_KEY, bottlenecksHead, bottlenecksRows } from './stats-bottlenecks'
 import { bar } from './stats-chart'
 import { daysText, dim, INDENT, noteRow, padded, percent, plural, rangeLabel, sectionBlock, title, VIEW } from './stats-parts'
 import { WAIT_KINDS, WORK_SOURCES } from './stats-terms'
+import { priorityText } from './task-words'
 import { cells } from './width'
 
 export const NEW_KEY = `${VIEW}:new`
