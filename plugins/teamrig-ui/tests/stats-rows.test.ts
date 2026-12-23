@@ -9,7 +9,6 @@ import type { Block, Row, Span } from '../hooks/rows'
 import { activeChart, bar } from '../hooks/stats-chart'
 import { GOALS_KEY } from '../hooks/stats-goals'
 import { rangeLabel } from '../hooks/stats-parts'
-import { slimAreas } from '../hooks/stats-areas'
 import { goalsOf } from './stats-goals'
 import { DAY_ROWS, FLOW_KEY, HEALTH_DOT, dayLabel, isSectionOpen, listTitle, statsBlocks, type StatsOwn } from '../hooks/stats-rows'
 import { SECTION_KEYS, SPEED_KEY } from '../hooks/stats-sections'
@@ -17,6 +16,7 @@ import type { TeamWeek } from '../hooks/team'
 import { cells } from '../hooks/width'
 import type { StatsAreaPick, StatsList, StatsListKind, StatsListRow, StatsNumbers, StatsView } from '../types'
 import { clockAt, createLine, NOW, statusLine } from './fixtures'
+import { slimAreas } from './slim-areas'
 
 const DAY = 24 * 3_600_000
 const WIDE = 80
@@ -26,7 +26,7 @@ const LINES = [createLine('T1', { at: NOW - 3 * DAY, by: 'lead', owner: 'api', t
 const EVENTS = readEvents(LINES.map(line => `${line}\n`).join('')).events
 /** teamrig's fold of one small register less its tasks, as the view holds it: the fields a test does not set. */
 const { tasks, goals, areas, ...TALLIES } = registerStats({ teams: [{ team: 'acme', lead: 'lead', events: EVENTS }], range: '7d', now: new Date(NOW), zone: TimeZone.UTC, ownerMarker: 'owner' })
-const BASE: StatsNumbers = { ...TALLIES, goals: goalsOf(goals, TimeZone.UTC, TimeZone.UTC.day(new Date(NOW))), areas: slimAreas(areas, () => []).areas }
+const BASE: StatsNumbers = { ...TALLIES, goals: goalsOf(goals, TimeZone.UTC, TimeZone.UTC.day(new Date(NOW))), areas: slimAreas(areas) }
 /** The design's Health of 10-31: four red, one amber. */
 const HEALTH: StatsHealth = {
   closeOpen: { level: 'bad', ratio: 0.79 },

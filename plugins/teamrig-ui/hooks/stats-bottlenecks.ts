@@ -1,5 +1,5 @@
 // The Stats tab's Bottlenecks section (T1866): the areas whose work piles up, teams against teams and sessions against
-// sessions, from teamrig's areas fold (stats-areas.ts makes it slim). Each group is a table: an area a row, its active
+// sessions, from teamrig's areas fold (stats-document.ts reads it). Each group is a table: an area a row, its active
 // tasks, then its bugs, p1, late p1, low-priority share and long waits; a cell high against the others and its own
 // usual carries a red ▲, high against one an amber △, as `teamrig stats` marks them. A cell with tasks is a press that
 // lists them, an area's name a press that scopes the tab to it. BOTTLENECK_ROWS areas a group, a dim median row and a

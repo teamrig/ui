@@ -6,12 +6,12 @@ import { describe, expect, test } from 'claude-code/testing'
 import { readEvents, registerStats, TimeZone } from '../hooks/core/read/index'
 import type { StatsHealth } from '../types'
 import type { Block, Row, Span } from '../hooks/rows'
-import { slimAreas } from '../hooks/stats-areas'
 import { BOTH_DAYS_CELLS, GOALS_KEY, goalBlocks, MIN_TIMELINE_CELLS, OFF_GOAL_KEY, offGoalWords, timeline } from '../hooks/stats-goals'
 import { statsBlocks } from '../hooks/stats-rows'
 import { cells } from '../hooks/width'
 import type { StatsGoal, StatsGoals, StatsListRow, StatsView } from '../types'
 import { createLine, NOW } from './fixtures'
+import { slimAreas } from './slim-areas'
 
 type Folded = Extract<StatsView, { kind: 'stats' }>
 
@@ -60,7 +60,7 @@ const DONE = goal({ tag: 'O1', start: '2026-09-20', target: '2026-10-05', done: 
 const GOALS = [LATE, ON_TRACK, AT_RISK, DONE]
 
 function viewOf(over: Partial<StatsGoals> = {}): Folded {
-  const stats = { ...TALLIES, goals: { today: TODAY, offGoal: 750, doneInRange: 774, goals: GOALS, ...over }, areas: slimAreas(areas, () => []).areas }
+  const stats = { ...TALLIES, goals: { today: TODAY, offGoal: 750, doneInRange: 774, goals: GOALS, ...over }, areas: slimAreas(areas) }
   return { kind: 'stats', scope: { kind: 'team', team: 'acme' }, range: '7d', teams: ['acme'], stats, health: HEALTH, list: null, week: null, failures: [] }
 }
 
