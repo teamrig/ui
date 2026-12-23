@@ -208,13 +208,41 @@ export type CallRow = {
   readonly outcome: TaskStatus | null
 }
 
-/** The decisions document as the Overview view reads it: its window, the owner's last meeting's end, and its calls oldest first; moments in ms. */
+/** What a leader's budget call did to a session: cut it to its own daily budget, stop it whatever its use, or lift its daily budget. */
+export type HoldKind = 'cut' | 'stop' | 'lift'
+
+/**
+ * One budget call a leader made, as the Overview view shows it (teamrig's `decisions` `holds`, interface 1.21): a
+ * `teamrig budget cut`, `cut --stop` or `lift`. It names a session, not a task. Moments are ms.
+ */
+export type HoldRow = {
+  /** The session it holds or lifts; `<team>/<id>` for one of a team below; for a group lift, the sub-lead. */
+  readonly session: string
+  /** A lift of the sub-lead's whole group rather than the session alone. */
+  readonly group: boolean
+  readonly kind: HoldKind
+  readonly at: number
+  /** The leader that gave it. */
+  readonly by: string
+  /** When it ends at the latest. */
+  readonly endsAt: number
+  /** A lift's part of its parent's daily budget, in percent; null for a cut or a stop. */
+  readonly partPct: number | null
+  /** The week's use, in percent, at which a lift ends; null for a cut or a stop. */
+  readonly stopPct: number | null
+  /** The reason it was given with; null when it gave none, which the view shows as missing. */
+  readonly why: string | null
+}
+
+/** The decisions document as the Overview view reads it: its window, the owner's last meeting's end, its calls and holds oldest first; moments in ms. */
 export type DecisionsRead = {
   readonly since: number
   readonly until: number
   /** When the owner's last finished meeting ended; null when none has. */
   readonly meetingEnded: number | null
   readonly calls: readonly CallRow[]
+  /** The leaders' budget holds; none from a teamrig before interface 1.21, which serves none. */
+  readonly holds: readonly HoldRow[]
 }
 
 /** Everything a drawing needs, rebuilt when a register file changes. */
