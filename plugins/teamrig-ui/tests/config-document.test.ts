@@ -43,25 +43,25 @@ const SERVED: readonly (readonly [string, unknown])[] = [
   ['register.requireDecisionCard', false],
   ['register.check.notPickedUpAfterHours', 36],
   ['register.priorities', ['p0', 'p1']],
-  ['focus.defaultClass', 'Improvements'],
-  ['focus.roadmapClass', 'Roadmap'],
-  ['focus.maintenanceClass', 'Upkeep'],
-  ['focus.parkAfterDays', 9],
-  ['focus.score.rankValues', [100, 80, 60]],
-  ['focus.score.roadmapUnranked', 41],
-  ['focus.score.maintenanceValue', 42],
-  ['focus.score.maintenanceBug', 43],
-  ['focus.score.maintenanceCritical', 44],
-  ['focus.score.improvementsValue', 45],
-  ['focus.score.overdueValue', 46],
-  ['focus.score.dueSoonValue', 47],
-  ['focus.score.dueSoonDays', 3],
-  ['focus.score.unblocksShare', 0.25],
-  ['focus.score.ownerOrderValues', [140, 120]],
-  ['focus.score.defaultSizePct', 2.5],
-  ['focus.score.minSizePct', 0.5],
-  ['focus.expedite.critical', true],
-  ['focus.expedite.ownerP1', false],
+  ['priorities.defaultClass', 'Improvements'],
+  ['priorities.roadmapClass', 'Roadmap'],
+  ['priorities.maintenanceClass', 'Upkeep'],
+  ['priorities.parkAfterDays', 9],
+  ['priorities.score.rankValues', [100, 80, 60]],
+  ['priorities.score.roadmapUnranked', 41],
+  ['priorities.score.maintenanceValue', 42],
+  ['priorities.score.maintenanceBug', 43],
+  ['priorities.score.maintenanceCritical', 44],
+  ['priorities.score.improvementsValue', 45],
+  ['priorities.score.overdueValue', 46],
+  ['priorities.score.dueSoonValue', 47],
+  ['priorities.score.dueSoonDays', 3],
+  ['priorities.score.unblocksShare', 0.25],
+  ['priorities.score.ownerOrderValues', [140, 120]],
+  ['priorities.score.defaultSizePct', 2.5],
+  ['priorities.score.minSizePct', 0.5],
+  ['priorities.expedite.critical', true],
+  ['priorities.expedite.ownerP1', false],
   ['roles.lead', 'lead'],
 ]
 
@@ -127,13 +127,24 @@ describe('configOf', () => {
     expect(configOf(documentOf())).toEqual({ kind: 'read', value: { kind: 'team', team: 'kit', settings: SETTINGS }, problems: [] })
   })
 
+  test('reads the ranking settings an older teamrig serves under focus', () => {
+    const older = rows().map(row => ({ ...row, path: String(row['path']).replace(/^priorities\./, 'focus.') }))
+    expect(older.some(row => row.path === 'focus.defaultClass')).toBe(true)
+    expect(configOf(documentOf({ settings: older }))).toEqual({ kind: 'read', value: { kind: 'team', team: 'kit', settings: SETTINGS }, problems: [] })
+  })
+
+  test('takes no ranking setting from focus once priorities is served, so two sections are never mixed', () => {
+    const settings = [...rows().filter(row => row['path'] !== 'priorities.parkAfterDays'), setting('focus.parkAfterDays', 30)]
+    expect(configOf(documentOf({ settings }))).toEqual(unreadable('cannot be read (setting priorities.parkAfterDays): update teamrig to 0.579.0 or later'))
+  })
+
   test('reads a row marked with a problem as its default, as teamrig reads the key', () => {
     const refused = { problem: 'the value fails the config check and the default is used; teamrig config validate says why', isDefault: false }
     const read = configOf(
       documentOf({
         settings: rows([
           setting('register.ownerSource', 'x'.repeat(400), { default: 'owner', ...refused }),
-          setting('focus.score.rankValues', [-1], { default: [100, 70], ...refused }),
+          setting('priorities.score.rankValues', [-1], { default: [100, 70], ...refused }),
         ]),
       }),
     )
@@ -157,7 +168,7 @@ describe('configOf', () => {
   })
 
   test('answers every text with nothing in it a terminal would act on', () => {
-    const team = configOf(documentOf({ team: 'k\u001bit', settings: rows([setting('register.ownerSource', 'bo‮ss\u009b2J'), setting('focus.roadmapClass', 'Road\u0007map')]) }))
+    const team = configOf(documentOf({ team: 'k\u001bit', settings: rows([setting('register.ownerSource', 'bo‮ss\u009b2J'), setting('priorities.roadmapClass', 'Road\u0007map')]) }))
     expect(team.kind === 'read' && team.value.kind === 'team' ? team.value.team : null).toBe(`k${CONTROL_SHOWN}it`)
     expect(team.kind === 'read' && team.value.kind === 'team' ? team.value.settings.ownerSource : null).toBe(`boss${CONTROL_SHOWN}2J`)
     expect(team.kind === 'read' && team.value.kind === 'team' ? team.value.settings.focus.roadmapClass : null).toBe(`Road${CONTROL_SHOWN}map`)
@@ -178,12 +189,24 @@ describe('configOf', () => {
 
   test('a setting the pane draws with that is missing or of another type makes the document unreadable, naming the first', () => {
     const without = (path: string): JsonRecord[] => rows().filter(row => row['path'] !== path)
-    const both = 'update teamrig and teamrig-ui'
-    expect(configOf(documentOf({ settings: without('focus.parkAfterDays') }))).toEqual(unreadable(`cannot be read (setting focus.parkAfterDays): ${both}`))
-    expect(configOf(documentOf({ settings: rows([setting('focus.expedite.critical', 'yes')]) }))).toEqual(unreadable(`cannot be read (setting focus.expedite.critical): ${both}`))
-    expect(configOf(documentOf({ settings: rows([setting('focus.score.ownerOrderValues', [140, '120']), setting('focus.score.minSizePct', null)]) }))).toEqual(
-      unreadable(`cannot be read (setting focus.score.ownerOrderValues): ${both}`),
+    const fix = 'update teamrig to 0.579.0 or later'
+    expect(configOf(documentOf({ settings: without('priorities.parkAfterDays') }))).toEqual(unreadable(`cannot be read (setting priorities.parkAfterDays): ${fix}`))
+    expect(configOf(documentOf({ settings: rows([setting('priorities.expedite.critical', 'yes')]) }))).toEqual(unreadable(`cannot be read (setting priorities.expedite.critical): ${fix}`))
+    expect(configOf(documentOf({ settings: rows([setting('priorities.score.ownerOrderValues', [140, '120']), setting('priorities.score.minSizePct', null)]) }))).toEqual(
+      unreadable(`cannot be read (setting priorities.score.ownerOrderValues): ${fix}`),
     )
-    expect(configOf(documentOf({ settings: [] }))).toEqual(unreadable(`cannot be read (setting register.check.notPickedUpAfterHours): ${both}`))
+  })
+
+  test('a setting that cannot be read names the one older side and the version it needs, by the interface served', () => {
+    const settings = rows().filter(row => row['path'] !== 'priorities.defaultClass')
+    const reasonAt = (version: string): unknown => configOf(documentOf({ interface: version, settings }))
+    const why = 'cannot be read (setting priorities.defaultClass)'
+    expect(reasonAt('1.21')).toEqual(unreadable(`${why}: update teamrig to 0.579.0 or later`))
+    expect(reasonAt('1.22')).toEqual(unreadable(`${why}: update teamrig-ui to a version that reads teamrig interface 1.22`))
+    expect(reasonAt('1.30')).toEqual(unreadable(`${why}: update teamrig-ui to a version that reads teamrig interface 1.30`))
+  })
+
+  test('a team served no setting at all is told to reinstall teamrig, whose own schema is what failed', () => {
+    expect(configOf(documentOf({ interface: '1.22', settings: [] }))).toEqual(unreadable('holds no setting: reinstall teamrig'))
   })
 })
