@@ -116,6 +116,25 @@ describe('PublishedReader', () => {
     expect(await reader.look(NOW)).toBeNull()
   })
 
+  test("reads a session's inbox file, never another session's under its name (T7801)", async () => {
+    const files = new MemoryFiles()
+    const inbox = { interface: '1.25', document: 'inbox', revision: 'r', problems: [], session: { id: 'po' } }
+    files.write(`${FOLDER}/inbox/po.json`, JSON.stringify(inbox))
+    files.write(`${FOLDER}/inbox/lead.json`, JSON.stringify(inbox))
+    const reader = new PublishedReader(files, STATE)
+    expect((await reader.inbox('po')).kind).toBe('document')
+    expect(await reader.inbox('lead')).toEqual({ kind: 'unreadable', reason: "teamrig's published inbox of lead holds another session's" })
+    expect((await reader.inbox('api')).kind).toBe('unreadable')
+  })
+
+  test('stamps the index file, null with none', async () => {
+    const files = new MemoryFiles()
+    const reader = new PublishedReader(files, STATE)
+    expect(await reader.stamp()).toBeNull()
+    files.write(`${FOLDER}/index.json`, '{}')
+    expect((await reader.stamp())?.size).toBe(2)
+  })
+
   test('reads a document file, and says why one cannot be read', async () => {
     const files = new MemoryFiles()
     files.write(`${FOLDER}/tasks.json`, `${JSON.stringify(TASKS)}\n`)

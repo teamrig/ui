@@ -8,10 +8,13 @@
 import { messageOf } from './errors'
 import { isRecord, parseDocument, parseInterface, SERVED_MAJOR, type DocumentName, type ReadDocument } from './read-document'
 import { shownText } from './shown-text'
-import { slashed, type Files } from './source'
+import { slashed, type Files, type FileStamp } from './source'
 
 /** The folder under the team's state the publisher writes. */
 export const DOCUMENTS_FOLDER = 'documents'
+
+/** The folder beside the index holding each open session's inbox, `<session>.json` (T7898). */
+export const INBOXES_FOLDER = 'inbox'
 
 /** The publisher's index of what it wrote. */
 export const INDEX_FILE = 'index.json'
@@ -121,17 +124,24 @@ export function parsePublished(text: string, name: DocumentName): PublishedRead 
 export type PublishedPort = {
   look(now: number): Promise<PublishedIndex | null>
   document(name: DocumentName): Promise<PublishedRead>
+  /** The published inbox of `session`, one the index gives a build time; or why it cannot be read. */
+  inbox(session: string): Promise<PublishedRead>
 }
 
 /** Reads what the publisher of one team wrote under its state folder. */
 export class PublishedReader implements PublishedPort {
-  private readonly files: Pick<Files, 'read'>
+  private readonly files: Files
   private readonly folder: string
 
   /** `stateDir` is the team's state folder: the one holding events.jsonl (RegisterDirs.tasksDir). */
-  constructor(files: Pick<Files, 'read'>, stateDir: string) {
+  constructor(files: Files, stateDir: string) {
     this.files = files
     this.folder = `${slashed(stateDir)}/${DOCUMENTS_FOLDER}`
+  }
+
+  /** The index file's stamp, for a watch that reads it only when it moved; null when none is there. */
+  stamp(): Promise<FileStamp | null> {
+    return this.files.stamp(`${this.folder}/${INDEX_FILE}`)
   }
 
   /** The live publisher's index at `now`; null when none is there, it cannot be read, or it is stale. */
@@ -145,10 +155,22 @@ export class PublishedReader implements PublishedPort {
   }
 
   /** The published document `name`, or why it cannot be read. */
-  async document(name: DocumentName): Promise<PublishedRead> {
+  document(name: DocumentName): Promise<PublishedRead> {
+    return this.file(`${name}.json`, name)
+  }
+
+  /** The published inbox of `session`; a file holding another session's is unreadable, so it is never drawn as this one's. */
+  async inbox(session: string): Promise<PublishedRead> {
+    const read = await this.file(`${INBOXES_FOLDER}/${session}.json`, 'inbox')
+    if (read.kind === 'unreadable') return read
+    const served = read.document.fields['session']
+    return isRecord(served) && served['id'] === session ? read : unreadable(`teamrig's published inbox of ${session} holds another session's`)
+  }
+
+  private async file(path: string, name: DocumentName): Promise<PublishedRead> {
     let text: string
     try {
-      text = await this.files.read(`${this.folder}/${name}.json`)
+      text = await this.files.read(`${this.folder}/${path}`)
     } catch (error) {
       return unreadable(`cannot read teamrig's published ${name}: ${messageOf(error)}`)
     }

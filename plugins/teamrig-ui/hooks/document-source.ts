@@ -276,9 +276,9 @@ export class DocumentSource implements SnapshotSource {
   }
 
   /**
-   * Takes each document `index` marks at another revision than the one held from its file. One run reads what the
-   * files cannot serve: the area's inbox when the index marks it at another revision than the one held (once per
-   * revision marked), each file that could not be read (once per revision), and a plan past its validUntil (once per
+   * Takes each document `index` marks at another revision than the one held from its file, the area's inbox too when
+   * the index gives its file a build time (T7801). One run reads what the files cannot serve: an area's inbox no file
+   * holds, marked at another revision than the one held (once per revision marked), each file that could not be read (once per revision), and a plan past its validUntil (once per
    * READ_EVERY_MS). True when anything was taken.
    */
   private async takePublished(index: PublishedIndex, team: string | null, input: PollInput): Promise<boolean> {
@@ -315,10 +315,25 @@ export class DocumentSource implements SnapshotSource {
     }
     const place = this.placeOf(team, input.pinned)
     const area = place.areaName === null ? null : place.area
-    const names: PolledName[] = [...(this.isInboxDue(index, area) ? ['inbox' as const] : []), ...fallback]
+    if (area !== null && this.isInboxDue(index, area)) {
+      if (index.inboxBuiltAt.has(area) && (await this.hasTakenInbox(published, area, problems))) isTaken = true
+      else fallback.unshift('inbox')
+    }
+    const names: readonly PolledName[] = fallback
     if (names.length > 0 && (await this.run(names, area, input, problems))) isTaken = true
     this.publishedProblems = [...new Set(problems)]
     return isTaken
+  }
+
+  /** Takes `area`'s inbox from its published file; false, with the reason added to `problems`, when it cannot be read. */
+  private async hasTakenInbox(published: PublishedPort, area: string, problems: string[]): Promise<boolean> {
+    const read = await published.inbox(area)
+    if (read.kind === 'unreadable') {
+      problems.push(read.reason)
+      return false
+    }
+    this.inbox.take(read.document)
+    return true
   }
 
   /**
@@ -344,8 +359,7 @@ export class DocumentSource implements SnapshotSource {
    * Whether `area`'s inbox is read now: the index marks it at another revision than the one held for it, or marks
    * none, and no run read it for that mark yet.
    */
-  private isInboxDue(index: PublishedIndex, area: string | null): boolean {
-    if (area === null) return false
+  private isInboxDue(index: PublishedIndex, area: string): boolean {
     const revision = index.inbox.get(area) ?? null
     const held = this.inbox.value?.session.id === area ? this.inbox.revision : null
     const ask = `${area}\n${revision ?? ''}`

@@ -926,12 +926,14 @@ class FakePublished implements PublishedPort {
   index: PublishedIndex | null = null
   readonly files = new Map<string, JsonRecord | string>()
   readonly reads: string[] = []
+  /** The inbox files by session; a session with one has a build time in the index. */
+  readonly inboxFiles = new Map<string, JsonRecord | string>()
 
   /** Publishes `documents` and marks each in a live index, with `inbox` marks by session. */
   publish(documents: readonly JsonRecord[], inbox: Record<string, string | null> = {}): void {
     for (const document of documents) this.files.set(String(document['document']), document)
     const revisions = new Map(documents.map(document => [String(document['document']), String(document['revision'])]))
-    this.index = { at: NOW, revisions, builtAt: new Map(), inbox: new Map(Object.entries(inbox)), inboxBuiltAt: new Map() }
+    this.index = { at: NOW, revisions, builtAt: new Map(), inbox: new Map(Object.entries(inbox)), inboxBuiltAt: new Map([...this.inboxFiles.keys()].map(session => [session, NOW])) }
   }
 
   look(): Promise<PublishedIndex | null> {
@@ -939,8 +941,15 @@ class FakePublished implements PublishedPort {
   }
 
   document(name: DocumentName): Promise<PublishedRead> {
+    return this.read(name, this.files.get(name))
+  }
+
+  inbox(session: string): Promise<PublishedRead> {
+    return this.read(`inbox/${session}`, this.inboxFiles.get(session))
+  }
+
+  private read(name: string, file: JsonRecord | string | undefined): Promise<PublishedRead> {
     this.reads.push(name)
-    const file = this.files.get(name)
     if (file === undefined || typeof file === 'string') return Promise.resolve({ kind: 'unreadable', reason: file ?? `no ${name} file` })
     const read = parseDocument(file)
     return Promise.resolve(read.kind === 'document' ? read : { kind: 'unreadable', reason: `no document in ${name}` })
@@ -1103,6 +1112,36 @@ describe('DocumentSource: the published documents (T5655)', () => {
     expect(teamrig.taken()).toHaveLength(1)
     expect(await source.poll(input({ now: NOW + 4 }))).toBeNull()
     expect(teamrig.asked).toEqual([])
+  })
+
+  test("the area's inbox with a published file is taken from it with no run, once per mark (T7801)", async () => {
+    const { teamrig, published, source } = publishedRig()
+    published.publish([], { api: 'i1' })
+    await drawn(source)
+    teamrig.taken()
+    published.inboxFiles.set('api', inboxDocument('i2', 'api', { unread: 3 }))
+    published.publish([], { api: 'i2', lead: 'i9' })
+    const taken = await drawn(source, { now: NOW + 1 })
+    expect(teamrig.asked).toEqual([])
+    expect(published.reads).toEqual(['inbox/api'])
+    expect(taken.unreadInbox).toBe(3)
+    expect(source.heldRevision('inbox')).toBe('i2')
+    expect(await source.poll(input({ now: NOW + 2 }))).toBeNull()
+    expect(published.reads).toEqual(['inbox/api'])
+  })
+
+  test('an inbox file that cannot be read is read by one run, its reason shown (T7801)', async () => {
+    const { teamrig, published, source } = publishedRig()
+    published.publish([], { api: 'i1' })
+    await drawn(source)
+    teamrig.taken()
+    teamrig.inboxes['api'] = inboxDocument('i2', 'api')
+    published.inboxFiles.set('api', 'cannot read the inbox: EBUSY')
+    published.publish([], { api: 'i2' })
+    const fell = await drawn(source, { now: NOW + 1 })
+    expect(teamrig.taken()).toEqual([{ documents: ['inbox'], session: 'api', unless: 'inbox=i1', conversation: 'c-1' }])
+    expect(fell.problem).toContain('EBUSY')
+    expect(await source.poll(input({ now: NOW + 2 }))).toBeNull()
   })
 
   test('a file that cannot be read is read by one run, its reason shown, and not tried again at that revision', async () => {
