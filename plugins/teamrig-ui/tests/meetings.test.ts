@@ -22,6 +22,8 @@ import {
   timedRun,
   type MeetingsPorts,
 } from '../hooks/meetings'
+import type { PublishedIndex, PublishedRead } from '../hooks/published-documents'
+import { parseDocument } from '../hooks/read-document'
 import { cliArgv, fixedCli, type CliRun, type TeamrigCli } from '../hooks/teamrig-cli'
 import { zoneNamed, type Clock } from '../hooks/zone'
 
@@ -64,6 +66,7 @@ function portsOf(answers: readonly (CliRun | Error)[], shown = true): MeetingsPo
     views,
     told,
     asked,
+    published: null,
     clock: async () => UTC_CLOCK,
     ask: async line => {
       asked.push(line)
@@ -486,5 +489,114 @@ describe('LiveMeetings draws a press at once (T7888)', () => {
     await settled()
     await answer(3, listOf({ status: 'done' }))
     expect(ports.views.at(-1)).toEqual(viewOf({ status: 'done' }))
+  })
+})
+
+/** The publisher's index naming the meetings at `revision`, their file built at `builtAt`. */
+function indexAt(revision: string, builtAt: number): PublishedIndex {
+  return { at: builtAt, pid: 1, revisions: new Map([['meetings', revision]]), builtAt: new Map([['meetings', builtAt]]), inbox: new Map(), inboxBuiltAt: new Map() }
+}
+
+/** Ports over published files the test sets, with how often the meetings' file was read; `answers` answer the runs. */
+function publishedPorts(answers: readonly (CliRun | Error)[] = [LISTED]) {
+  const desk: { index: PublishedIndex | null; file: unknown; reads: number; now: number; shown: boolean } = { index: null, file: null, reads: 0, now: NOW, shown: true }
+  const ports = {
+    ...portsOf(answers),
+    clock: async (): Promise<Clock> => ({ now: desk.now, zone: TimeZone.UTC }),
+    isShown: async () => desk.shown,
+    published: {
+      home: { team: 'crew', dir: 'H:\\teams\\crew' },
+      index: () => desk.index,
+      document: async (name: string): Promise<PublishedRead> => {
+        expect(name).toBe('meetings')
+        desk.reads += 1
+        const read = parseDocument(desk.file)
+        return read.kind === 'document' ? read : { kind: 'unreadable', reason: 'no file' }
+      },
+    },
+  }
+  return { desk, ports, live: new LiveMeetings(fixedCli(CLI), ports) }
+}
+
+/** The document a publisher writes of M3 with `changes`. */
+const fileOf = (changes: Readonly<Record<string, unknown>> = {}) => ({
+  interface: '1.25',
+  document: 'meetings',
+  revision: 'r',
+  problems: [],
+  meetings: [{ ...PRINTED, startedAt: null, endedAt: null, ...changes }],
+})
+
+describe('LiveMeetings over the published file (T7917)', () => {
+  test('draws the file with no run, reading it again only when its revision or build time moved', async () => {
+    const { desk, ports, live } = publishedPorts()
+    desk.index = indexAt('r1', 1)
+    desk.file = fileOf()
+    await live.refresh()
+    await live.refresh()
+    expect([desk.reads, ports.views]).toEqual([1, [viewOf()]])
+    desk.index = indexAt('r1', 2)
+    desk.file = fileOf({ about: 'Built again' })
+    await live.refresh()
+    desk.index = indexAt('r2', 2)
+    desk.file = fileOf({ about: 'Moved' })
+    await live.refresh()
+    expect(ports.views.slice(1)).toEqual([viewOf({ about: 'Built again' }), viewOf({ about: 'Moved' })])
+    expect([desk.reads, ports.runs]).toEqual([3, []])
+  })
+
+  test("a move of the index naming the meetings reads at once while the view shows; another document's reads nothing", async () => {
+    const { desk, ports, live } = publishedPorts()
+    desk.index = indexAt('r1', 1)
+    desk.file = fileOf()
+    await live.moved({ documents: ['tasks'] })
+    desk.shown = false
+    await live.moved({ documents: ['meetings'] })
+    expect(desk.reads).toBe(0)
+    desk.shown = true
+    await live.moved({ documents: ['tasks', 'meetings'] })
+    expect(ports.views).toEqual([viewOf()])
+  })
+
+  test('a meeting turns missed as its slot ends, though the file did not move and says it is not', async () => {
+    const { desk, ports, live } = publishedPorts()
+    desk.index = indexAt('r1', 1)
+    desk.file = fileOf()
+    desk.now = MEETING.at + 30 * 60 * 1000 - 1
+    await live.refresh()
+    desk.now += 1
+    await live.refresh()
+    expect(ports.views).toEqual([viewOf(), viewOf({ missed: true })])
+    expect(desk.reads).toBe(1)
+  })
+
+  test('with no live index, or a file that cannot be read, the list run answers, and the file is tried again', async () => {
+    const { desk, ports, live } = publishedPorts([listOf({ about: 'run' })])
+    await live.refresh()
+    desk.index = indexAt('r1', 1)
+    await live.refresh()
+    desk.file = { ...fileOf(), meetings: 'none' }
+    await live.refresh()
+    expect([ports.runs.length, desk.reads]).toEqual([3, 2])
+    desk.file = fileOf({ about: 'file' })
+    await live.refresh()
+    expect(ports.views).toEqual([viewOf({ about: 'run' }), viewOf({ about: 'file' })])
+    expect(ports.runs.length).toBe(3)
+  })
+
+  test('after a press a file built before its run ended is passed over, and one built later is drawn', async () => {
+    const { desk, ports, live } = publishedPorts([ok('ENDED M3\n'), listOf({ status: 'done' })])
+    desk.index = indexAt('r1', NOW - 1)
+    desk.file = fileOf({ status: 'started' })
+    await live.refresh()
+    await live.run('M3', { verb: 'end' })
+    await live.moved({ documents: ['meetings'] })
+    expect(ports.views).toEqual([viewOf({ status: 'started' }), viewOf({ status: 'done' }, true), viewOf({ status: 'done' })])
+    const runs = ports.runs.length
+    desk.index = indexAt('r2', NOW + 1)
+    desk.file = fileOf({ status: 'done', about: 'file' })
+    await live.moved({ documents: ['meetings'] })
+    expect(ports.views.at(-1)).toEqual(viewOf({ status: 'done', about: 'file' }))
+    expect(ports.runs.length).toBe(runs)
   })
 })

@@ -8,11 +8,17 @@
 // `meeting postpone <id> --at`, an hour from the press or tomorrow at the meeting's time; Drop `meeting drop <id>
 // --note <why>`; End `meeting end <id>`. Move, Postpone, Drop and End first ask a second line on the card, so one
 // stray press never moves or ends a meeting. A run's meeting is drawn at the press as teamrig will leave it (T7888),
-// marked saving: a list read begun after the run passed settles it, a refusal or a timeout takes it back. Each run passes `--session`, the caller the CLI asks for. Runs the CLI
+// marked saving: a list read begun after the run passed settles it, a refusal or a timeout takes it back.
+// While the team's publisher keeps `meetings` written (published-documents.ts), the list is its file's in place of a run
+// (T7917, meetings-document.ts): read when the index moved, at once (moved), and passed over while it was built before the
+// last press's run ended, when it may still hold the old state; the list run then answers, as with no live index. Each run passes `--session`, the caller the CLI asks for. Runs the CLI
 // only; no model calls.
 import type { DropWhy, Meeting, MeetingAnswer, MeetingAsked, MeetingPress, MeetingRun, MeetingStatus, MeetingTo, MeetingsView } from '../types'
 import { messageOf } from './errors'
+import type { IndexMoves } from './index-watch'
 import { TICK_MS, type Timer } from './live'
+import { meetingsOf, withMissed, type MeetingRows, type TeamHome } from './meetings-document'
+import { publishedMark, type PublishedFiles } from './published-documents'
 import { cliArgv, failureLines, linesOf, type CliRun, type CliSource } from './teamrig-cli'
 import type { TimeZone } from './core/read/index'
 import type { Clock } from './zone'
@@ -41,6 +47,8 @@ export type MeetingsPorts = {
   tell: (answer: MeetingAnswer) => Promise<void>
   /** Writes the second line a card shows; null closes it. */
   ask: (asked: MeetingAsked | null) => Promise<void>
+  /** What the team's publisher wrote, and the team's folder its names start from; null where the pane reads only through runs. */
+  published: (PublishedFiles & { readonly home: TeamHome }) | null
 }
 
 type JsonRecord = Readonly<Record<string, unknown>>
@@ -187,6 +195,10 @@ export class LiveMeetings {
   private held: HeldChange | null = null
   /** How many runs passed: a list read begun before the last one did may hold the old state, and is dropped. */
   private passes = 0
+  /** The published file last taken, under the index's mark of it. */
+  private file: { readonly mark: string; readonly rows: MeetingRows } | null = null
+  /** When the last press's run ended: a file built before then may hold the state it changed. Null before any press. */
+  private ranAt: number | null = null
 
   constructor(cli: CliSource, ports: MeetingsPorts) {
     this.cli = cli
@@ -210,6 +222,11 @@ export class LiveMeetings {
     } catch {
       // The next poll asks again.
     }
+  }
+
+  /** Takes one move of the publisher's index: one that names the meetings reads them at once, when the view shows. */
+  async moved({ documents }: Pick<IndexMoves, 'documents'>): Promise<void> {
+    if (documents.includes('meetings')) await this.poll()
   }
 
   /** Reads the list again and writes it when it changed; asked while a read runs, it reads once more after it. */
@@ -263,6 +280,8 @@ export class LiveMeetings {
     try {
       await this.ports.tell({ id, verb: run.verb, outcome: 'running', lines: [] })
       const answer = await this.runCli(id, run)
+      // A run that timed out may still have changed the meeting, so a refused one counts too.
+      this.ranAt = (await this.ports.clock()).now
       await this.settle(answer)
       await this.ports.tell(answer)
       await this.refresh()
@@ -318,8 +337,10 @@ export class LiveMeetings {
     await this.write({ ...list, saving: this.held.id })
   }
 
-  /** The list the CLI prints now, or why it could not be read. */
+  /** The list the published file holds, or the CLI prints now, or why it could not be read. */
   private async read(): Promise<MeetingsView> {
+    const published = await this.readPublished()
+    if (published !== null) return published
     const cli = this.cli.current()
     if (cli.kind === 'missing') return { kind: 'failed', reason: cli.problem }
     try {
@@ -327,6 +348,25 @@ export class LiveMeetings {
     } catch (error) {
       return { kind: 'failed', reason: `teamrig meeting list did not finish: ${messageOf(error)}` }
     }
+  }
+
+  /** The published file's list as the live index marks it; null when there is none, it is too old, or it cannot be read. */
+  private async readPublished(): Promise<MeetingList | null> {
+    const { published } = this.ports
+    if (published === null) return null
+    const index = published.index()
+    const mark = publishedMark(index, 'meetings')
+    if (mark === null) return null
+    if (this.ranAt !== null && (index?.builtAt.get('meetings') ?? 0) <= this.ranAt) return null
+    if (this.file?.mark !== mark) {
+      const read = await published.document('meetings')
+      if (read.kind === 'unreadable') return null
+      const body = meetingsOf(read.document, published.home)
+      if (body.kind === 'unreadable') return null
+      this.file = { mark, rows: body.value }
+    }
+    const { meetings, unreadable } = this.file.rows
+    return { kind: 'list', meetings: withMissed(meetings, (await this.ports.clock()).now), unreadable }
   }
 
   /** `words` with the caller's `--session` when the tab knows one. */
