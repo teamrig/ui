@@ -10,8 +10,9 @@
 // cannot be read, keeps what was last drawn and names why.
 // While one `teamrig events --publish` keeps the team's documents written (published-documents.ts, T5655), a poll
 // takes each document that moved from its file instead of starting a run: only the area's inbox, which the publisher
-// marks but does not write, a file that cannot be read, and a plan past its validUntil still start one, besides one
-// whole read each STREAM_READ_EVERY_MS. The published documents are the team's, with no `self`, so the area keeps
+// marks but does not write, and a file that cannot be read still start one, besides one whole read each
+// STREAM_READ_EVERY_MS. A plan past its validUntil starts none: the publisher builds it again at the same revision, and
+// its later build time in the index has the file read again (teamrig interface 1.16, T6145). The published documents are the team's, with no `self`, so the area keeps
 // coming from the pane's own reads. Runs the CLI and reads files only; no model calls.
 import { configOf, type SettingsRead } from './config-document'
 import { Held } from './held-document'
@@ -20,7 +21,7 @@ import { inboxShown } from './inbox'
 import { inboxOf, type InboxRead } from './inbox-document'
 import { laterWords } from './owner-cards'
 import { planOf, type PlanRead } from './plan-document'
-import type { PublishedIndex, PublishedPort } from './published-documents'
+import { publishedMark, type PublishedIndex, type PublishedPort } from './published-documents'
 import type { DocumentName, ReadDocument } from './read-document'
 import { readDocuments, type ReadAsker, type ReadNarrowing, type ReadPorts } from './read-port'
 import { nameOf, leadsOf } from './session-roster'
@@ -157,12 +158,12 @@ export class DocumentSource implements SnapshotSource {
    * session (T7715). `ownSelf` is drawn until a run answers, so a failed one leaves the tab on the session it had.
    */
   private isSelfStale = false
-  /** The index revision each published file that could not be read was at: a run read it, and that file is not tried again until it moves. */
+  /** The mark (revision and build time) each published file that could not be read was at: a run read it, and that file is not tried again until it moves. */
   private readonly fellBack = new Map<PolledName, string>()
   /** The area and index revision a run last read the inbox for: one the index marks the same is not read again. */
   private inboxAsk: string | null = null
-  /** When a run last read a plan past its validUntil, which the publisher does not rebuild on the clock; null for never. */
-  private planAskedAt: number | null = null
+  /** When each document held was built, in ms: its file's build time in the index, or the time of the run that read it whole. */
+  private readonly heldBuiltAt = new Map<PolledName, number>()
   /** What the last poll that took published documents could not take, shown with that poll's snapshot. */
   private publishedProblems: readonly string[] = []
   /**
@@ -276,10 +277,9 @@ export class DocumentSource implements SnapshotSource {
   }
 
   /**
-   * Takes each document `index` marks at another revision than the one held from its file, the area's inbox too when
+   * Takes each document `index` marks at another revision than the one held, or built later at that one, from its file, the area's inbox too when
    * the index gives its file a build time (T7801). One run reads what the files cannot serve: an area's inbox no file
-   * holds, marked at another revision than the one held (once per revision marked), each file that could not be read (once per revision), and a plan past its validUntil (once per
-   * READ_EVERY_MS). True when anything was taken.
+   * holds, marked at another revision than the one held (once per revision marked), and each file that could not be read (once per mark). True when anything was taken.
    */
   private async takePublished(index: PublishedIndex, team: string | null, input: PollInput): Promise<boolean> {
     const published = this.published
@@ -289,26 +289,24 @@ export class DocumentSource implements SnapshotSource {
     let isTaken = false
     let minor = -1
     for (const name of this.publishedNames) {
-      const revision = index.revisions.get(name)
-      if (revision === undefined || revision === this.heldRevision(name) || this.fellBack.get(name) === revision) continue
+      const mark = publishedMark(index, name)
+      if (mark === null || !this.isFileNewer(index, name) || this.fellBack.get(name) === mark) continue
       const read = await published.document(name)
       if (read.kind === 'unreadable') {
         problems.push(read.reason)
-        this.fellBack.set(name, revision)
+        this.fellBack.set(name, mark)
         fallback.push(name)
         continue
       }
       this.held[name].take(read.document)
+      const builtAt = index.builtAt.get(name)
+      if (builtAt !== undefined) this.heldBuiltAt.set(name, builtAt)
       this.fellBack.delete(name)
       isTaken = true
       minor = Math.max(minor, read.document.interface.minor)
       if (name === 'tasks') this.tasksMinor = read.document.interface.minor
     }
     if (minor >= 0) this.servedMinor = minor
-    if (this.isPlanExpired(input.now) && !fallback.includes(PLAN)) {
-      this.planAskedAt = input.now
-      fallback.push(PLAN)
-    }
     if (this.isSelfDue(input.now) && !fallback.includes('sessions')) {
       this.selfAskedAt = input.now
       fallback.push('sessions')
@@ -352,11 +350,12 @@ export class DocumentSource implements SnapshotSource {
     return (this.isSelfStale || isUnknown) && (askedAt === null || now - askedAt >= READ_EVERY_MS)
   }
 
-  /** Whether the plan held went past its validUntil and no run read it within READ_EVERY_MS. */
-  private isPlanExpired(now: number): boolean {
-    const validUntil = this.plan.value?.validUntil ?? null
-    const askedAt = this.planAskedAt
-    return validUntil !== null && now >= validUntil && (askedAt === null || now - askedAt >= READ_EVERY_MS)
+  /** Whether `index` marks the file of `name` at another revision than the one held, or built later than what is held. */
+  private isFileNewer(index: PublishedIndex, name: PolledName): boolean {
+    if (index.revisions.get(name) !== this.heldRevision(name)) return true
+    const builtAt = index.builtAt.get(name)
+    const heldAt = this.heldBuiltAt.get(name)
+    return builtAt !== undefined && heldAt !== undefined && builtAt > heldAt
   }
 
   /**
@@ -460,6 +459,7 @@ export class DocumentSource implements SnapshotSource {
     let minor = -1
     for (const [name, document] of result.documents) {
       this.held[name].take(document)
+      if (!document.isUnchanged) this.heldBuiltAt.set(name, input.now)
       minor = Math.max(minor, document.interface.minor)
       if (name === 'tasks') this.tasksMinor = document.interface.minor
       if (name === 'sessions' && !document.isUnchanged && this.sessions.trouble === null) {

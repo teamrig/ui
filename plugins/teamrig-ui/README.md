@@ -748,7 +748,9 @@ The `plan` document (the order teamrig plans the tasks in, with what each waits 
 interface 1.1. An older teamrig refuses a run that names it, so the pane asks again without it: the other
 documents are drawn as ever, under a `WARN` line with teamrig's reason (`unknown document "plan"; …`) until
 teamrig is updated. The plan's revision is handed back only until the moment the plan itself says it holds
-to (`validUntil`); from then it is asked for whole, since the time alone moves it. The task list's order,
+to (`validUntil`); from then it is asked for whole, since the time alone moves it. While the team's publisher
+serves, that moment starts no run: the publisher builds the plan again and the pane reads its file (teamrig
+interface 1.16; an older publisher's plan waits for the next whole read). The task list's order,
 its ranks and parks, a card's After row and, from interface 1.5, each session's cards on the owner (the
 Teams tab's counts) come from the plan; with no plan served, the tasks draw unranked and no session shows
 cards on the owner. From interface 1.6 the `tasks` document marks a description it left out, and the

@@ -92,16 +92,17 @@ describe('IndexWatch', () => {
     expect(desk.watch.current()?.revisions.get('tasks')).toBe('b')
   })
 
-  test('a build that moved no revision is a move', async () => {
+  test('a build that moved no revision is a move, told as built again; a new revision or a first index is not (T6145)', async () => {
     const desk = new Desk()
-    desk.write({ plan: { revision: 'a', at: 1 } })
+    desk.write({ plan: { revision: 'a', at: 1 }, tasks: { revision: 'a', at: 1 } })
     await desk.start()
-    desk.write({ plan: { revision: 'a', at: 2 } })
+    desk.write({ plan: { revision: 'a', at: 2 }, tasks: { revision: 'b', at: 2 } })
     await desk.tick()
     expect(desk.names()).toEqual([
-      [['plan'], []],
-      [['plan'], []],
+      [['plan', 'tasks'], []],
+      [['plan', 'tasks'], []],
     ])
+    expect(desk.told.map(moves => moves.rebuilt)).toEqual([[], ['plan']])
   })
 
   test('an unmoved file is stamped and never read again; a heartbeat alone tells nothing', async () => {
@@ -149,7 +150,7 @@ describe('IndexWatch', () => {
     await desk.tick()
     await desk.tick()
     expect(desk.told.length).toBe(2)
-    expect(desk.told[1]).toEqual({ index: null, documents: ['tasks'], inboxes: ['po'] })
+    expect(desk.told[1]).toEqual({ index: null, documents: ['tasks'], rebuilt: [], inboxes: ['po'] })
     expect(desk.watch.current()).toBeNull()
   })
 

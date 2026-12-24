@@ -126,7 +126,7 @@ const INDEX: PublishedIndex = {
 }
 
 function movesOf(change: Partial<IndexMoves>): IndexMoves {
-  return { index: INDEX, documents: [], inboxes: [], ...change }
+  return { index: INDEX, documents: [], rebuilt: [], inboxes: [], ...change }
 }
 
 describe('indexMarks (T7917)', () => {
@@ -134,6 +134,13 @@ describe('indexMarks (T7917)', () => {
     expect(indexMarks(movesOf({ documents: ['tasks', 'plan'] }), null)).toEqual([
       { document: 'tasks', revision: 't2' },
       { document: 'plan', revision: null },
+    ])
+  })
+
+  test('marks a document built again at the revision it had with none, so one that holds it reads (T6145)', () => {
+    expect(indexMarks(movesOf({ documents: ['tasks', 'steps'], rebuilt: ['steps'] }), null)).toEqual([
+      { document: 'tasks', revision: 't2' },
+      { document: 'steps', revision: null },
     ])
   })
 
