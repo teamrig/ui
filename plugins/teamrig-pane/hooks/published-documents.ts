@@ -28,8 +28,12 @@ export type PublishedIndex = {
   readonly at: number
   /** The revision of each document it publishes, by document name. */
   readonly revisions: ReadonlyMap<string, string>
+  /** When each document's file was built, in ms, by document name; none for an entry that gives no time. */
+  readonly builtAt: ReadonlyMap<string, number>
   /** The revision of each session's inbox, by session id; null for one it could not build. */
   readonly inbox: ReadonlyMap<string, string | null>
+  /** When each session's inbox file was built, in ms, by session id; none for an inbox no file holds. */
+  readonly inboxBuiltAt: ReadonlyMap<string, number>
 }
 
 /** One published document read: the document, or why it cannot be. */
@@ -49,6 +53,20 @@ function revisionsOf(value: unknown): Map<string, string> {
     if (typeof document === 'string' && typeof revision === 'string') revisions.set(document, revision)
   }
   return revisions
+}
+
+/** The build times `value`'s entries give, by the name each has under `key`; an entry with no name or no time is passed over. */
+function builtAtOf(value: unknown, key: 'document' | 'session'): Map<string, number> {
+  const built = new Map<string, number>()
+  if (!Array.isArray(value)) return built
+  for (const entry of value) {
+    if (!isRecord(entry)) continue
+    const name = entry[key]
+    const stamp = entry['at']
+    const at = typeof stamp === 'string' ? Date.parse(stamp) : Number.NaN
+    if (typeof name === 'string' && name !== '' && !Number.isNaN(at)) built.set(name, at)
+  }
+  return built
 }
 
 /** The inbox revisions an index's `inbox` list names, by session; a revision that is no text is none. */
@@ -74,7 +92,14 @@ export function parseIndex(value: unknown, now: number): PublishedIndex | null {
   const stamp = value['at']
   const at = typeof stamp === 'string' ? Date.parse(stamp) : Number.NaN
   if (Number.isNaN(at) || Math.abs(now - at) >= PUBLISHER_STALE_MS) return null
-  return { at, revisions: revisionsOf(value['documents']), inbox: inboxOf(value['inbox']) }
+  const { documents, inbox } = value
+  return {
+    at,
+    revisions: revisionsOf(documents),
+    builtAt: builtAtOf(documents, 'document'),
+    inbox: inboxOf(inbox),
+    inboxBuiltAt: builtAtOf(inbox, 'session'),
+  }
 }
 
 /** The document `text` holds when it is the one line of `name` a publisher writes. */
