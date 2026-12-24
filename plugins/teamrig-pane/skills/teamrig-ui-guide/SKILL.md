@@ -703,9 +703,9 @@ owner types in.
 
 A card lists, each only when known: Id (where it differs from the name), Role (its roles in their colours, and `leads 2 sessions`), Led by, Launch (model
 and effort), Hired or Rehired (day, by whom, review day), Scope, Reason, Now (its tasks in progress, each id opening its
-page), Tasks (how many it finished of all it owns but the dropped and how many wait on their proof, `1 done of 4 · 1
-verifying`; dim `older ones archived` once a compaction moved the old ones out of the register, dim `no tasks` for
-none), Decisions (its cards waiting on the owner now), Later (those the owner put off, soonest back first, with when
+page), Tasks (how many are active, how many of those wait on their proof and how many it finished in the 8 days the pane
+holds, `3 active · 1 verifying · 1 done in 8 days`; dim `none active or done in 8 days` for neither, a dropped one
+counted nowhere), Decisions (its cards waiting on the owner now), Later (those the owner put off, soonest back first, with when
 each comes back), each id opening its page, and Inbox (unread lines, opening its inbox, the pane's own in the Inbox
 view); a retired session's card gives its id and its retire: day, by whom, why and Heir. Now, Tasks,
 Decisions, Later, Inbox and the counts of cards on the owner show for the pane's own team only. A page a card opens shows in the Tasks view; back shows the tasks list.

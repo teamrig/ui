@@ -230,7 +230,7 @@ const previousOpen = atom({ plugin: 'teamrig-pane', key: 'previousOpen' } as con
 const SCROLL_SHAPE = 'scroll-v1'
 const bodyScroll = atom({ plugin: 'teamrig-pane', key: 'bodyScroll' } as const, INITIAL_STATE.bodyScroll, { shape: SCROLL_SHAPE })
 /** The Teams tab's tree (team-source.ts) is kept under a shape tag too (see SNAPSHOT_SHAPE): bump it when TeamView or team.ts's TeamTreeNode changes shape. */
-const TEAM_SHAPE = 'team-v8'
+const TEAM_SHAPE = 'team-v9'
 const teamTree = atom({ plugin: 'teamrig-pane', key: 'teamTree' } as const, INITIAL_STATE.teamTree, { shape: TEAM_SHAPE })
 /** The Teams tab's nodes the person opened or closed against their default (team.ts teamRows), by key: a press flips one. */
 const teamToggled = atom({ plugin: 'teamrig-pane', key: 'teamToggled' } as const, INITIAL_STATE.teamToggled)
@@ -830,8 +830,8 @@ export const register: Register = on => {
               sessions: sessionsRead,
               weeks: teams => teamWeeks.read(teams),
               register: async () => {
-                const { tasks, ownerCards, taskCounts } = await read($, snapshot)
-                return { tasks, ownerCards, taskCounts }
+                const { tasks, ownerCards } = await read($, snapshot)
+                return { tasks, ownerCards }
               },
               isShown: async () => (await read($, view)) === 'team' && (await read($, size)) !== 'minimized',
               publish: async tree => {
