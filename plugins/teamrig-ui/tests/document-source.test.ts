@@ -1130,6 +1130,17 @@ describe('DocumentSource: the published documents (T5655)', () => {
     expect(published.reads).toEqual(['inbox/api'])
   })
 
+  test('an inbox taken from its file makes its session the asker, so its later moves are followed (T7917)', async () => {
+    const { published, source } = publishedRig()
+    published.publish([], { api: 'i1' })
+    await drawn(source)
+    published.inboxFiles.set('lead', inboxDocument('l1', 'lead'))
+    published.publish([], { api: 'i1', lead: 'l1' })
+    await source.poll(input({ now: NOW + 1, pinned: 'lead' }))
+    expect(published.reads).toEqual(['inbox/lead'])
+    expect(source.asker).toEqual({ session: 'lead', conversation: 'c-1' })
+  })
+
   test('an inbox file that cannot be read is read by one run, its reason shown (T7801)', async () => {
     const { teamrig, published, source } = publishedRig()
     published.publish([], { api: 'i1' })
