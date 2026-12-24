@@ -6,7 +6,7 @@ import { parseDocument, type ReadDocument } from '../hooks/read-document'
 
 const HOME = { team: 'crew', dir: 'H:\\teams\\crew' }
 const SERVED = { id: 'M1', at: '2026-10-13T15:00:00.000Z', atText: 'Tue 10-13 17:00', minutes: 30, session: 'api', with: [], tasks: ['T1'], about: 'Cache', brief: null, status: 'scheduled', missed: true }
-const MEETING = { ...SERVED, at: Date.parse(SERVED.at), status: 'scheduled', missed: false } as const
+const MEETING = { ...SERVED, at: Date.parse(SERVED.at), status: 'scheduled', missed: false, startedAt: null, endedAt: null } as const
 
 function documentOf(meetings: unknown): ReadDocument {
   const read = parseDocument({ interface: '1.25', document: 'meetings', revision: 'r1', problems: [], meetings })
@@ -19,6 +19,13 @@ describe('meetingsOf', () => {
     const served = [SERVED, { ...SERVED, id: 'M2', status: 'paused' }, { ...SERVED, id: 'M3', at: 'soon' }]
     expect(meetingsOf(documentOf(served), HOME)).toEqual({ kind: 'read', value: { meetings: [MEETING], unreadable: 2 }, problems: [] })
     expect(meetingsOf(documentOf('none'), HOME).kind).toBe('unreadable')
+  })
+
+  test('reads when a meeting was started and ended; a time it cannot read counts the row as unreadable', () => {
+    const held = { ...SERVED, status: 'done', startedAt: '2026-10-13T15:02:00.000Z', endedAt: '2026-10-13T15:40:00.000Z' }
+    const read = meetingsOf(documentOf([held, { ...held, id: 'M2', endedAt: 'later' }]), HOME)
+    const times = { startedAt: Date.parse(held.startedAt), endedAt: Date.parse(held.endedAt) }
+    expect(read).toEqual({ kind: 'read', value: { meetings: [{ ...MEETING, status: 'done', ...times }], unreadable: 1 }, problems: [] })
   })
 })
 

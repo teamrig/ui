@@ -41,7 +41,8 @@ const PRINTED = {
   status: 'scheduled',
   missed: false,
 }
-const MEETING: Meeting = { ...PRINTED, at: Date.parse(PRINTED.at), status: 'scheduled' }
+/** PRINTED names no start or end, as an older teamrig prints it. */
+const MEETING: Meeting = { ...PRINTED, at: Date.parse(PRINTED.at), status: 'scheduled', startedAt: null, endedAt: null }
 
 function ok(stdout: string): CliRun {
   return { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false }
@@ -97,6 +98,14 @@ describe('parseMeeting', () => {
     expect(parseMeeting({ ...PRINTED, with: 'lead' })).toBe(null)
     expect(parseMeeting({ ...PRINTED, missed: 'no' })).toBe(null)
     expect(parseMeeting([PRINTED])).toBe(null)
+  })
+
+  test('reads when it was started and ended, null as none; a value that is no time is null', () => {
+    const times = { startedAt: '2026-10-13T15:02:00.000Z', endedAt: '2026-10-13T15:40:00.000Z' }
+    expect(parseMeeting({ ...PRINTED, ...times })).toEqual({ ...MEETING, startedAt: Date.parse(times.startedAt), endedAt: Date.parse(times.endedAt) })
+    expect(parseMeeting({ ...PRINTED, startedAt: null, endedAt: null })).toEqual(MEETING)
+    expect(parseMeeting({ ...PRINTED, startedAt: 'soon' })).toBe(null)
+    expect(parseMeeting({ ...PRINTED, endedAt: 5 })).toBe(null)
   })
 })
 
@@ -167,13 +176,22 @@ describe('meetingWords', () => {
 describe('expectedMeeting', () => {
   test('each verb leaves the meeting as teamrig will: its status, not missed; a move or postpone scheduled at the time sent', () => {
     const missed = { ...MEETING, missed: true }
-    expect(expectedMeeting(missed, { verb: 'start' }, TimeZone.UTC)).toEqual({ ...MEETING, status: 'started' })
-    expect(expectedMeeting(MEETING, { verb: 'end' }, TimeZone.UTC)).toEqual({ ...MEETING, status: 'done' })
-    expect(expectedMeeting(MEETING, { verb: 'drop', why: 'Not needed' }, TimeZone.UTC)).toEqual({ ...MEETING, status: 'dropped' })
+    const startedAt = NOW - 20 * 60 * 1000
+    const started: Meeting = { ...MEETING, status: 'started', startedAt }
+    expect(expectedMeeting(missed, { verb: 'start' }, UTC_CLOCK)).toEqual({ ...MEETING, status: 'started', startedAt: NOW })
+    expect(expectedMeeting(started, { verb: 'end' }, UTC_CLOCK)).toEqual({ ...MEETING, status: 'done', startedAt, endedAt: NOW })
     const at = Date.UTC(2026, 9, 14, 9, 30)
     const moved = { ...MEETING, at, atText: 'Wed 10-14 09:30 UTC' }
-    expect(expectedMeeting(missed, { verb: 'move', at }, TimeZone.UTC)).toEqual(moved)
-    expect(expectedMeeting({ ...MEETING, status: 'started' }, { verb: 'postpone', at }, TimeZone.UTC)).toEqual(moved)
+    expect(expectedMeeting(missed, { verb: 'move', at }, UTC_CLOCK)).toEqual(moved)
+    expect(expectedMeeting(started, { verb: 'postpone', at }, UTC_CLOCK)).toEqual(moved)
+  })
+
+  test('a dropped meeting ends at the press when it was started; one never started, or whose start teamrig did not print, has no end', () => {
+    const startedAt = NOW - 20 * 60 * 1000
+    const drop = { verb: 'drop', why: 'Not needed' } as const
+    expect(expectedMeeting(MEETING, drop, UTC_CLOCK)).toEqual({ ...MEETING, status: 'dropped' })
+    expect(expectedMeeting({ ...MEETING, status: 'started', startedAt }, drop, UTC_CLOCK)).toEqual({ ...MEETING, status: 'dropped', startedAt, endedAt: NOW })
+    expect(expectedMeeting({ ...MEETING, status: 'started' }, { verb: 'end' }, UTC_CLOCK)).toEqual({ ...MEETING, status: 'done' })
   })
 })
 
@@ -391,7 +409,7 @@ describe('LiveMeetings draws a press at once (T7888)', () => {
     const at = NOW + 60 * 60 * 1000
     const moved: Partial<Meeting> = { status: 'scheduled', at, atText: 'Tue 10-13 15:00 UTC' }
     const cases = [
-      ['scheduled', { verb: 'start' }, { status: 'started' }],
+      ['scheduled', { verb: 'start' }, { status: 'started', startedAt: NOW }],
       ['scheduled', { verb: 'drop', why: 'Not needed' }, { status: 'dropped' }],
       ['scheduled', { verb: 'move', to: { kind: 'in-1h' } }, moved],
       ['started', { verb: 'end' }, { status: 'done' }],
