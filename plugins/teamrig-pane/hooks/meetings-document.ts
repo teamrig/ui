@@ -39,6 +39,8 @@ function meetingOf(row: Fields, home: TeamHome): Meeting {
     ...briefOf(row.textOrNull('brief'), home),
     status: row.oneOf('status', STATUSES, 'scheduled'),
     missed: false,
+    startedAt: row.momentOrNull('startedAt'),
+    endedAt: row.momentOrNull('endedAt'),
   }
 }
 
