@@ -383,6 +383,17 @@ describe('spawnFeed publishing the team (T5655)', () => {
     expect([late.publishers.length, inTime.publishers.length]).toEqual([1, 0])
   })
 
+  test('a publisher rewrites its index each 30 s: one 35 s old is still served, one 45 s old is not (T7917)', async () => {
+    const beating = rig(FOUND, ASKER, true)
+    beating.setIndex({ at: NOW - 35_000, pid: 70 })
+    beating.follow(['tasks'])
+    const killed = rig(FOUND, ASKER, true)
+    killed.setIndex({ at: NOW - 45_000, pid: 70 })
+    killed.follow(['tasks'])
+    await settle()
+    expect([beating.publishers.length, killed.publishers.length]).toEqual([0, 1])
+  })
+
   test('a try refused by a late publisher is made once for each index it wrote (T7917)', async () => {
     const { publishers, heard, setIndex, follow } = rig(FOUND, ASKER, true)
     setIndex({ at: NOW - MISSED_BEAT_MS, pid: 70 })
