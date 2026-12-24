@@ -877,6 +877,8 @@ export type Meeting = {
   readonly tasks: readonly string[]
   readonly about: string
   readonly brief: string | null
+  /** True when `brief` is a name and no path to open: teamrig serves a file outside the team's folder by its last part. */
+  readonly isBriefCut?: true
   readonly status: MeetingStatus
   readonly missed: boolean
 }

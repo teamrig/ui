@@ -761,7 +761,9 @@ teamrig too old for a verb refuses it there). One press runs at a time. The row 
 
 The view runs the CLI of the teamrig plugin installed in Claude Code (else the one beside the `teamrig` command on the
 PATH), with `node`: `teamrig meeting list --all --json` when
-the view opens and every 60 seconds while it shows; on another view, or minimized, it runs nothing. With no teamrig
+the view opens and every 60 seconds while it shows; on another view, or minimized, it runs nothing. While the team's
+publisher keeps the meetings written, the view draws its file as soon as it moves in place of that list (a brief outside
+the team's folder is then a plain name), but for the list read after a press. With no teamrig
 plugin, one older than 0.208.0, or a list that fails, it says why
 ([reference.md](reference.md#warn-lines-and-their-fixes)). It has no Find field: a schedule is a few rows.
 

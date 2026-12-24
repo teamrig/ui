@@ -25,8 +25,8 @@ function problemLines(problems: unknown): string[] {
   return Array.isArray(problems) ? problems.filter(isText).map(shownText) : []
 }
 
-/** The documents the pane reads, by the name `teamrig read` takes and prints; `plan` is served from interface 1.1, `stats` from 1.6, `steps` from 1.9, `replies` from 1.19, `decisions` from 1.20. */
-export const DOCUMENT_NAMES = ['tasks', 'inbox', 'sessions', 'config', 'plan', 'stats', 'steps', 'replies', 'decisions'] as const
+/** The documents the pane reads, by the name `teamrig read` takes and prints; `plan` is served from interface 1.1, `stats` from 1.6, `steps` from 1.9, `replies` from 1.19, `decisions` from 1.20; `meetings` is read only as the publisher writes it (meetings.ts). */
+export const DOCUMENT_NAMES = ['tasks', 'inbox', 'sessions', 'config', 'plan', 'stats', 'steps', 'replies', 'decisions', 'meetings'] as const
 export type DocumentName = (typeof DOCUMENT_NAMES)[number]
 
 export function isDocumentName(value: unknown): value is DocumentName {

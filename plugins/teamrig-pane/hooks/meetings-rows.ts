@@ -5,7 +5,7 @@
 // first scheduled one not missed is marked next (now, once its time came), a missed one (scheduled, its slot over
 // with no start) in red, a started one says so, a done or dropped one dim. A press on a row opens or closes its card (`folds`): what it is about
 // whole, who joins, each task it settles with its title and status (an id the register holds a press that opens its
-// page), its brief (a press that opens the file) and its presses (`meets`, T2778): a scheduled one [Start meeting]
+// page), its brief (a press that opens the file, or a plain name where teamrig serves no path) and its presses (`meets`, T2778): a scheduled one [Start meeting]
 // [Move] [Drop], a started one [End] [Postpone]. Move, Postpone, Drop and End ask a second line first: when to (in an
 // hour, or tomorrow at its time), why it drops, or whether to end now, each with [Back]. What the last run press
 // answered leads the list. A meeting whose press teamrig is still saving (T7888) is drawn as it will be, with a dim
@@ -197,7 +197,7 @@ function isAskable(ask: MeetingAsk, status: Meeting['status']): boolean {
 function cardOf(key: string, meeting: Meeting, presses: readonly Span[], tasks: ReadonlyMap<string, TaskRow>, asked: MeetingAsked | null, clock: Clock): Row[] {
   const isKnown = (id: string) => tasks.has(id)
   const field = (row: string, label: string, lines: Lines) => labelled(`${key}:card:${row}`, label, lines, isKnown, GUIDE)
-  const brief: Lines = meeting.brief === null ? [] : [[{ text: fileLabel(meeting.brief), file: { file: meeting.brief, line: null } }]]
+  const brief: Lines = meeting.brief === null ? [] : [[meeting.isBriefCut === true ? { text: meeting.brief } : { text: fileLabel(meeting.brief), file: { file: meeting.brief, line: null } }]]
   const rows = [
     ...field('about', 'About', textLines(meeting.about)),
     ...field('with', 'With', meeting.with.length === 0 ? [] : [[{ text: meeting.with.join(', ') }]]),

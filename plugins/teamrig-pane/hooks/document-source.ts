@@ -57,8 +57,8 @@ export type SnapshotSource = { poll(input: PollInput): Promise<Snapshot | null> 
 /** The fold of the team's files beneath the documents: each poll says whether what moved feeds a served document. */
 export type FileSource = { pollFiles(input: PollInput): Promise<FilePoll | null> }
 
-/** The documents this source polls; `stats`, `replies` and `decisions` are their tabs' own, asked only while the tab is open. */
-type PolledName = Exclude<DocumentName, 'stats' | 'replies' | 'decisions'>
+/** The documents this source polls; `stats`, `replies`, `decisions` and `meetings` are their tabs' own, asked only while the tab is open. */
+type PolledName = Exclude<DocumentName, 'stats' | 'replies' | 'decisions' | 'meetings'>
 
 /** The documents every read asks for; `inbox` joins them once the area is known to be on the team. */
 const ALWAYS: readonly PolledName[] = ['tasks', 'sessions', 'config']

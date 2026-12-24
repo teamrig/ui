@@ -577,6 +577,10 @@ press runs at a time, and the list is read again once it ends. The meeting is dr
 it, with a dim `saving` on its row and no presses on its card, until that list is read; a press teamrig refused, or that
 did not finish, is drawn back.
 
+While the team's publisher keeps the meetings written (a teamrig that serves them), the view draws its file as soon as
+it moves and runs no list; after a press the list is run until a newer file is written. A brief outside the team's
+folder is then a plain name, not a press. With no publisher, the list is run every 60 seconds while the view shows.
+
 It runs the CLI of the teamrig plugin installed in Claude Code, found once a session from Claude Code's plugin list
 (`plugins/installed_plugins.json` under `$CLAUDE_CONFIG_DIR`, else `~/.claude`), else as the `dist/cli/main.js` beside
 the first `teamrig` (or `teamrig.cmd`) command on the PATH, as with a teamrig folder loaded by `--plugin-dir` (a linked
