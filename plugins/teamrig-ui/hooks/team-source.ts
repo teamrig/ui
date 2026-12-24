@@ -1,9 +1,9 @@
 // The Teams tab's source (T780, T4742). LiveTeam puts teamrig's `sessions` document, as the pane last read it
 // (document-source.ts), into the tree (team.ts teamTree, at the pane's clock's now) and writes it only when it
 // changed, looking every POLL_MS (live.ts) and only while the tab shows, as the Log view's LiveLog does. Before a
-// document is held the tab says it is reading; no team file stands in for one. The pane's own team's register tasks,
-// its sessions' cards on the owner and their tasks counted (task-counts.ts) go with it, and each team's week from
-// its week file (team-weeks.ts, T1713); a peer team's register is not the pane's, so its sessions show none of them.
+// document is held the tab says it is reading; no team file stands in for one. The pane's own team's register tasks
+// and its sessions' cards on the owner go with it, and each team's week from its week file (team-weeks.ts, T1713); a
+// peer team's register is not the pane's, so its sessions show none of them.
 // A team folder teamrig could not serve is left out and named with teamrig's reason (T1234); the others draw on.
 import type { TeamView } from '../types'
 import type { TeamWeekSummary } from './core/read/index'
@@ -16,7 +16,7 @@ export type TeamPorts = {
   sessions: () => SessionsRead | null
   /** Each of the teams' own week, by team id, a team with none absent (team-weeks.ts). */
   weeks: (teams: readonly string[]) => Promise<ReadonlyMap<string, TeamWeekSummary>>
-  /** The pane's own team's register tasks, its sessions' cards on the owner and their tasks counted, as the pane last read them. */
+  /** The pane's own team's register tasks and its sessions' cards on the owner, as the pane last read them. */
   register: () => Promise<TeamRegister>
   /** True while the pane shows the Teams tab, open (not minimized). */
   isShown: () => Promise<boolean>

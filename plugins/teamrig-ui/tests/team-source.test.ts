@@ -10,7 +10,7 @@ import type { SessionsRead } from '../hooks/sessions-document'
 import { teamTree, type TeamRegister, type TeamWeek } from '../hooks/team'
 import { LiveTeam } from '../hooks/team-source'
 import { HOUR, NOW, createLine, statusLine } from './fixtures'
-import { WEEK_RESET, configOf, countsOf, hire, rename, sessionsReadOf, tasksOf, treeInput, weekFile, type TeamFixture } from './team-fixtures'
+import { WEEK_RESET, configOf, hire, rename, sessionsReadOf, tasksOf, treeInput, weekFile, type TeamFixture } from './team-fixtures'
 
 const ACME_CONFIG = { team: { id: 'acme' }, sessions: ['lead', 'api'], roles: { lead: 'lead' } }
 const TOOLS_CONFIG = { team: { id: 'tools', parent: 'acme' }, sessions: ['boss', 'dev'], roles: { lead: 'boss' } }
@@ -25,8 +25,6 @@ const REGISTER = [
   statusLine('T2', 'dev', NOW - 2 * HOUR, 'in-progress'),
 ]
 const TASKS = tasksOf(...REGISTER)
-/** The own team's register counted by owner. */
-const TASK_COUNTS = countsOf(...REGISTER)
 /** api's card on the owner, on the own team's register. */
 const OWNER_CARDS: Readonly<Record<string, SessionOwnerCards>> = { api: { due: [{ id: 'T3', title: 'Pick the database' }], later: [] } }
 
@@ -38,14 +36,13 @@ const ACME_READ: TeamFixture = {
   week: null,
   tasks: TASKS,
   ownerCards: OWNER_CARDS,
-  taskCounts: TASK_COUNTS,
 }
-const TOOLS_READ: TeamFixture = { team: 'tools', config: configOf(TOOLS_CONFIG), renames: [], hires: [], week: null, tasks: null, ownerCards: null, taskCounts: null }
+const TOOLS_READ: TeamFixture = { team: 'tools', config: configOf(TOOLS_CONFIG), renames: [], hires: [], week: null, tasks: null, ownerCards: null }
 /** acme's week as teamrig's budget hooks write it. */
 const ACME_WEEK = weekFile(35.28, 51.91)
 /** The own register later: api took T4 too, and its card on the owner was answered. */
 const GROWN_REGISTER = [...REGISTER, createLine('T4', { at: NOW - HOUR, by: 'lead', owner: 'api', title: 'Test the route' })]
-const GROWN_PARTS: Pick<Snapshot, 'tasks' | 'ownerCards' | 'taskCounts'> = { tasks: tasksOf(...GROWN_REGISTER), ownerCards: {}, taskCounts: countsOf(...GROWN_REGISTER) }
+const GROWN_PARTS: Pick<Snapshot, 'tasks' | 'ownerCards'> = { tasks: tasksOf(...GROWN_REGISTER), ownerCards: {} }
 const BUSY = 'EBUSY: resource busy or locked'
 
 /** The week of a written tree's root team; undefined for a view that holds no team tree. */
@@ -67,7 +64,7 @@ function treeView(reads: readonly TeamFixture[], now = NOW): TeamView {
 function fakeTeam(first: SessionsRead | null = sessionsReadOf([ACME_READ, TOOLS_READ], 'acme')) {
   const held: { read: SessionsRead | null } = { read: first }
   const weeks: { byTeam: ReadonlyMap<string, TeamWeekSummary>; failure: string | null; asked: (readonly string[])[] } = { byTeam: new Map(), failure: null, asked: [] }
-  const register: { answer: TeamRegister; failure: string | null; reads: number } = { answer: { tasks: TASKS, ownerCards: OWNER_CARDS, taskCounts: TASK_COUNTS }, failure: null, reads: 0 }
+  const register: { answer: TeamRegister; failure: string | null; reads: number } = { answer: { tasks: TASKS, ownerCards: OWNER_CARDS }, failure: null, reads: 0 }
   const shown = { tab: true }
   const clock = { now: NOW }
   const views: TeamView[] = []

@@ -3,7 +3,7 @@
 // the `tasks`, `inbox`, `sessions` and `config` documents, and whose cards wait on the owner from the `plan` document
 // (T4759), and the one-time steps teamrig needs its person to take from the `steps` document, asked only of a teamrig
 // that serves it (interface 1.9, T5015); the files keep feeding what no document serves yet, ids and numbers only (the work marks, goals' ranks,
-// spend, task counts, and the other teams' tasks the own ones are judged by, of which only the id, status and
+// spend, and the other teams' tasks the own ones are judged by, of which only the id, status and
 // numbers are read). A title is drawn from
 // a document's row or not at all: an owner card whose task the rows lack is left out, and until the first tasks
 // document is read the list is empty under the reason, never the fold's rows. A failed run, or a document that

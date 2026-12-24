@@ -6,7 +6,6 @@ import { lineHash } from '../hooks/line-hash'
 import { treeOf, type PlanTree } from '../hooks/plan-tree'
 import type { StoredSpend } from '../hooks/core/read/index'
 import type { FileStamp, Files } from '../hooks/source'
-import { NO_TASK_COUNTS } from '../hooks/task-counts'
 import { zoneNamed, type Clock } from '../hooks/zone'
 import type { DrawnSettings, FoldSnapshot, Snapshot, TaskRow, TeamLeads, TeamSettings, WaitRow } from '../types'
 import { NO_SPEND, type FoldGoals } from './fold-tree'
@@ -28,14 +27,13 @@ export const SNAPSHOT_SETTINGS: DrawnSettings = {
 export const TEAM_SETTINGS: TeamSettings = { ...SNAPSHOT_SETTINGS, requireDecisionCard: DEFAULT_REGISTER.requireDecisionCard }
 /**
  * A fold's team fields when the pane found no team, on an empty register: no team name, no session name, no leads,
- * no work marks, no tasks counted and no plan served.
+ * no work marks and no plan served.
  */
-export const NO_FOLD_TEAM: Pick<FoldSnapshot, 'team' | 'areaName' | 'leads' | 'work' | 'taskCounts' | 'plan'> = {
+export const NO_FOLD_TEAM: Pick<FoldSnapshot, 'team' | 'areaName' | 'leads' | 'work' | 'plan'> = {
   team: null,
   areaName: null,
   leads: null,
   work: [],
-  taskCounts: NO_TASK_COUNTS,
   plan: null,
 }
 /** A snapshot's team fields when the pane found no team: the fold's, and no cards on the owner or steps, as no plan or steps were served. */

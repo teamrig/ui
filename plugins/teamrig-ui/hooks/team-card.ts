@@ -5,8 +5,8 @@
 // the service roles it holds by their names and the GitHub watcher (SERVICE_ROLE_COLOR, T4063), and how many sessions it leads, or the area it owns. Led by: its leaders, nearest first. Launch: the model and effort teamrig starts it on,
 // in teamrig's own words. Hired or Rehired: the day, who hired it and the day its hire is reviewed; Scope and Reason: its job
 // and why. A team beside or below the pane's own is served without those words, so its cards have no Launch, Scope
-// or Reason row. Now: its tasks in progress, each id a press that opens the task's page, and Tasks: how many it finished of
-// all it owns but the dropped and how many wait on their proof, noting when a compaction archived the old ones, both
+// or Reason row. Now: its tasks in progress, each id a press that opens the task's page, and Tasks: how many are
+// active, how many of those wait on their proof and how many it finished in the days the pane holds (done.ts), both
 // when the pane reads its team's register. Decisions: its cards waiting on the owner now, and Later: those the owner put off, each with when it comes
 // back, soonest first (owner-cards.ts), each id a press that opens the task's page, when the pane reads its team's
 // register and it has any (T1297). Inbox: its unread lines, a press that opens its inbox at the first of them, when
@@ -15,6 +15,7 @@
 // Pure.
 import type { TimeZone } from './core/read/index'
 import { joined, labelled, textLines, type Lines } from './card'
+import { HELD_DAYS } from './done'
 import { dayWords, storedDayWords } from './meta'
 import type { Row, Span } from './rows'
 import type { Role, SessionFacts } from './team'
@@ -94,16 +95,15 @@ function nowLines(now: SessionFacts['now']): Lines {
 }
 
 /**
- * How many tasks it finished of all it owns but the dropped, then how many wait on their proof when any do, and a dim
- * note when a compaction archived its team's old tasks, which the counts miss; a dim note for none; nothing when its
- * team's register is not read.
+ * How many of its tasks are active, then how many of those wait on their proof when any do, then how many it finished
+ * in the last HELD_DAYS; a dim note for none of them; nothing when its team's register is not read.
  */
 function taskLines(tasks: SessionFacts['tasks']): Lines {
   if (tasks === null) return []
-  if (tasks.total === 0 && !tasks.archived) return [[{ text: 'no tasks', dim: true }]]
-  const parts: Span[] = [{ text: `${tasks.done} done of ${tasks.total}` }]
+  if (tasks.active === 0 && tasks.done === 0) return [[{ text: `none active or done in ${HELD_DAYS} days`, dim: true }]]
+  const parts: Span[] = [{ text: `${tasks.active} active` }]
   if (tasks.verifying > 0) parts.push({ text: `${tasks.verifying} verifying` })
-  if (tasks.archived) parts.push({ text: 'older ones archived', dim: true })
+  parts.push({ text: `${tasks.done} done in ${HELD_DAYS} days` })
   return [joined(parts)]
 }
 

@@ -1,10 +1,9 @@
 // Teams the specs of the Teams tab's model (hooks/team.ts) have teamrig serve: a root team with a sub-lead, hires,
 // retires and renames, its child team, and another root team; none with a week file, which weekFile makes.
-import type { SessionOwnerCards, TaskCounts, TaskRow } from '../types'
+import type { SessionOwnerCards, TaskRow } from '../types'
 import { configReader } from '../hooks/config-read'
 import { readRegister, type HireRecord, type HiringRecord, type KitConfig, type Rename, type RetireRecord, type TeamWeekSummary } from '../hooks/core/read/index'
 import { rowOf } from '../hooks/log'
-import { taskCountsOf } from '../hooks/task-counts'
 import { parseDocument } from '../hooks/read-document'
 import { sessionsOf, type SessionsRead } from '../hooks/sessions-document'
 import { teamTree, type TeamRegister, type TeamTreeNode, type TreeInput } from '../hooks/team'
@@ -47,11 +46,6 @@ export function tasksOf(...lines: string[]): TaskRow[] {
   return [...readRegister(lines.join('\n')).state.tasks.values()].map(task => rowOf(task))
 }
 
-/** The register's tasks after `lines`, counted by owner as the pane's snapshot counts them, none archived. */
-export function countsOf(...lines: string[]): TaskCounts {
-  return taskCountsOf(readRegister(lines.join('\n')).state.tasks.values(), false)
-}
-
 /** acme's register: api works T1, has T2 open, finished T8 and shipped T9; web works T3; T10 was web's, dropped. */
 const ACME_REGISTER = [
   createLine('T1', { at: NOW - 10 * HOUR, by: 'lead', owner: 'api', title: 'Add the route' }),
@@ -67,9 +61,6 @@ const ACME_REGISTER = [
   statusLine('T10', 'web', NOW - 19 * HOUR, 'dropped'),
 ]
 
-/** acme's register counted by owner: api 1 done and 1 verifying of 4, web 1, its dropped one counted nowhere. */
-export const ACME_COUNTS = countsOf(...ACME_REGISTER)
-
 /** One team a spec sets up: what teamrig reads of its folder, and what the pane adds of its own team's register. */
 export type TeamFixture = {
   readonly team: string
@@ -78,12 +69,10 @@ export type TeamFixture = {
   readonly hires: readonly HiringRecord[]
   /** Its own week, its child teams' apart; null for none. */
   readonly week: TeamWeekSummary | null
-  /** The team's register tasks; null for a peer team, whose register the pane does not read, as the next two. */
+  /** The team's register tasks; null for a peer team, whose register the pane does not read, as the next one. */
   readonly tasks: readonly TaskRow[] | null
   /** Each session's cards on the owner, by id, a session with none absent. */
   readonly ownerCards: Readonly<Record<string, SessionOwnerCards>> | null
-  /** Each session's tasks counted, a session with none absent. */
-  readonly taskCounts: TaskCounts | null
   /** Its sessions' unread inbox lines by id, those that ever marked their inbox read; none when left out. */
   readonly unread?: ReadonlyMap<string, number>
 }
@@ -125,7 +114,6 @@ export const ACME: TeamFixture = {
     web: { due: [], later: [{ id: 'T5', title: 'Name the release', until: 'Mon 11-02' }] },
     qa: { due: [{ id: 'T6', title: 'Keep the old tests' }], later: [] },
   },
-  taskCounts: ACME_COUNTS,
 }
 
 /** Team tools, a child team of acme: boss over dev. */
@@ -137,7 +125,6 @@ export const TOOLS: TeamFixture = {
   week: null,
   tasks: null,
   ownerCards: null,
-  taskCounts: null,
 }
 
 /** Another root team on the machine: another project. */
@@ -149,7 +136,6 @@ export const OTHER: TeamFixture = {
   week: null,
   tasks: null,
   ownerCards: null,
-  taskCounts: null,
 }
 
 /** The `sessions` document teamrig serves an asker of team `own` over `reads`, read as the pane reads it. */
@@ -166,8 +152,8 @@ export function sessionsReadOf(reads: readonly TeamFixture[], own: string): Sess
 export function treeInput(reads: readonly TeamFixture[], own: string, now = NOW): TreeInput {
   const registers = new Map<string, TeamRegister>()
   const weeks = new Map<string, TeamWeekSummary>()
-  for (const { team, tasks, ownerCards, taskCounts, week } of reads) {
-    if (tasks !== null && ownerCards !== null && taskCounts !== null) registers.set(team, { tasks, ownerCards, taskCounts })
+  for (const { team, tasks, ownerCards, week } of reads) {
+    if (tasks !== null && ownerCards !== null) registers.set(team, { tasks, ownerCards })
     if (week !== null) weeks.set(team, week)
   }
   return { read: sessionsReadOf(reads, own), own, registers, weeks, now }

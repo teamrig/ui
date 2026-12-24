@@ -100,11 +100,6 @@ describe('a rotated register', () => {
     expect(files.reads.slice(before)).toEqual([PATHS.events])
   })
 
-  test('counts the tasks it folded and says a compaction archived older ones, which the counts miss', async () => {
-    const snap = await poll(new TaskRegisterSource(rotated(), PATHS, TEAM_SETTINGS, null))
-    expect(snap?.taskCounts).toEqual({ bySession: { po: { done: 1, verifying: 0, total: 2 } }, archived: true })
-  })
-
   test('a snapshot it cannot use is named apart as teamrig names it (T5787), and the segments are folded instead, each read once', async () => {
     const files = rotated(DAMAGED)
     const source = new TaskRegisterSource(files, PATHS, TEAM_SETTINGS, null)
@@ -158,7 +153,7 @@ describe('a rotated register', () => {
     files.write(SEGMENT, ' '.repeat(MAX_READ_BYTES + 2 ** 19))
     const snap = await poll(new TaskRegisterSource(files, PATHS, TEAM_SETTINGS, null))
     expect(snap?.problem).toBe(
-      'events-000001.jsonl is 4.50 MiB, over the 4 MiB a pane can read at once, so the history was not read: work marks and task counts are not drawn',
+      'events-000001.jsonl is 4.50 MiB, over the 4 MiB a pane can read at once, so the history was not read: work marks are not drawn',
     )
     expect(files.reads.includes(SEGMENT)).toBe(false)
   })
@@ -169,7 +164,7 @@ describe('a rotated register', () => {
     const source = new TaskRegisterSource(files, PATHS, TEAM_SETTINGS, null)
     const snap = await poll(source)
     expect(snap?.problem).toBe(
-      'snapshot.jsonl: not used (damaged or from an older teamrig), and events-000001.jsonl is 4.50 MiB, over the 4 MiB a pane can read at once, so the history was not read: work marks and task counts are not drawn',
+      'snapshot.jsonl: not used (damaged or from an older teamrig), and events-000001.jsonl is 4.50 MiB, over the 4 MiB a pane can read at once, so the history was not read: work marks are not drawn',
     )
     expect(files.stamped.filter(path => path === SEGMENT).length).toBe(1)
 
