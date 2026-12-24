@@ -722,9 +722,10 @@ on a 3 second poll only when its size or time moved, and only while the view sho
 
 ## The Meetings view
 
-`j`, or Meetings on the switch, lists the meetings booked for the session's team, the scheduled and started ones and
-those done or dropped today on the team's clock (the whole day's schedule; an earlier day's are left out), by time. A
-ruled header counts them and the missed ones (`3 meetings · 1 missed`). A meeting's row gives its mark, its id,
+`j`, or Meetings on the switch, lists the meetings booked for the session's team: the scheduled and started ones by
+time, then, under an `Ended` heading, those that ended today on the team's clock, each with when it was held (`held
+17:17-18:10 IDT`); one that ended on an earlier day is left out, and one dropped before it started counts by the day it
+was booked for. A ruled header counts them and the missed ones (`3 meetings · 1 missed`). A meeting's row gives its mark, its id,
 when it starts on the team's clock, its length, and the session met with those joining; under it, dim, what it is about
 and the tasks it settles:
 
@@ -737,8 +738,8 @@ and the tasks it settles:
 | `○` | one more scheduled meeting |
 | `!`, a red `missed` | a scheduled meeting whose slot ended with no start |
 | `◐`, `started` | a started meeting |
-| a dim `●`, `done` | a meeting held today; no presses |
-| a dim `×`, `dropped` | a meeting dropped today; no presses |
+| a dim `●`, `done` | a meeting that ended today; no presses |
+| a dim `×`, `dropped` | a dropped meeting of today; no presses |
 
 A press on a row (a click, Enter or Space) opens its card in place of the dim line, and again closes it: About, With,
 Tasks (each with its title and status; an id the register holds opens its page), Brief (a press opens the file) and

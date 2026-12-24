@@ -1,6 +1,7 @@
-// The Meetings view as blocks of rows (rows.ts, T1359): the team's scheduled and started meetings (meetings.ts) and
-// those done or dropped on the team's day (T2455: the whole day's schedule, not only what is still to come), by time,
-// under a header that counts them; one done or dropped on an earlier day is left out. A meeting's row is its mark, its id, when it starts on the team's clock, its
+// The Meetings view as blocks of rows (rows.ts, T1359): the team's scheduled and started meetings (meetings.ts) by time,
+// under a header that counts all it shows, then under a heading of their own those that ended on the team's day (T2455:
+// the whole day's schedule, not only what is still to come), each with when it was held; one that ended on an earlier
+// day is left out. A meeting's row is its mark, its id, when it starts on the team's clock, its
 // length and the session met with those joining, and under it, dim, what it is about and the tasks it settles. The
 // first scheduled one not missed is marked next (now, once its time came), a missed one (scheduled, its slot over
 // with no start) in red, a started one says so, a done or dropped one dim. A press on a row opens or closes its card (`folds`): what it is about
@@ -14,7 +15,7 @@ import type { DropWhy, Meeting, MeetingAnswer, MeetingAsk, MeetingAsked, Meeting
 import { joined, labelled, textLines, type Lines } from './card'
 import { fileLabel } from './details'
 import { STATUS_WORDS } from './meta'
-import { META_LINES, SEPARATOR, single, TITLE_GAP, type Block, type Row, type Span } from './rows'
+import { heading, META_LINES, SEPARATOR, single, TITLE_GAP, type Block, type Row, type Span } from './rows'
 import { cells } from './width'
 import { dayOf, type Clock } from './zone'
 
@@ -108,11 +109,20 @@ function whoWords(meeting: Meeting): string {
   return meeting.with.length === 0 ? meeting.session : `${meeting.session} with ${meeting.with.join(', ')}`
 }
 
+/** When an ended meeting was held, on the team's clock: `held 17:17-18:10 IDT`, both days named when it ran past midnight; none for one never started. */
+function heldSpans({ startedAt, endedAt }: Meeting, { zone }: Clock): Span[] {
+  if (startedAt === null || endedAt === null) return []
+  const from = new Date(startedAt)
+  const to = new Date(endedAt)
+  const isOneDay = dayOf(startedAt, zone) === dayOf(endedAt, zone)
+  return [{ text: `held ${isOneDay ? zone.clockSpan(from, to) : `${zone.weekdayMinute(from)} to ${zone.weekdayMinute(to)}`}`, dim: true }]
+}
+
 /** `○ M3  Tue 10-13 17:00 · 30 min · api with lead · next`: where a wrapped line starts, under the words after the id. */
-function headRow(key: string, meeting: Meeting, standing: Standing, now: number, isSaving: boolean): Row {
+function headRow(key: string, meeting: Meeting, standing: Standing, clock: Clock, isSaving: boolean): Row {
   const mark = markSpan(standing)
-  const said = standingSpan(standing, meeting, now)
-  const parts: Span[] = [{ text: meeting.atText }, { text: `${meeting.minutes} min`, dim: true }, { text: whoWords(meeting) }, ...(said === null ? [] : [said]), ...(isSaving ? [SAVING] : [])]
+  const said = standingSpan(standing, meeting, clock.now)
+  const parts: Span[] = [{ text: meeting.atText }, { text: `${meeting.minutes} min`, dim: true }, { text: whoWords(meeting) }, ...(said === null ? [] : [said]), ...heldSpans(meeting, clock), ...(isSaving ? [SAVING] : [])]
   return { key, spans: [mark, { text: ` ${meeting.id}`, bold: true }, { text: TITLE_GAP }, ...joined(parts)], hang: indentOf(meeting) }
 }
 
@@ -217,7 +227,7 @@ type BlockContext = { readonly open: ReadonlySet<string>; readonly tasks: Readon
 function meetingBlock(meeting: Meeting, standing: Standing, { open, tasks, asked, saving, clock }: BlockContext): Block {
   const key = meetingKey(meeting.id)
   const isSaving = meeting.id === saving
-  const head = headRow(key, meeting, standing, clock.now, isSaving)
+  const head = headRow(key, meeting, standing, clock, isSaving)
   if (open.has(key)) return { key, rows: [head], folds: key, card: cardOf(key, meeting, isSaving ? [] : pressesOf(meeting), tasks, asked, clock) }
   return { key, rows: [head, aboutRow(key, meeting)], folds: key }
 }
@@ -249,18 +259,22 @@ function headerBlocks(meetings: readonly Meeting[], unreadable: number): Block[]
   return [header, single(`${VIEW}:unreadable`, [{ text: `WARN ${what} in a newer format: update the pane.`, color: 'warning' }], { text: '  ' })]
 }
 
-/** Whether the view shows `meeting`: one still to hold or holding always, one done or dropped only on the clock's day. */
+/** Whether `meeting` is done or dropped, and no longer to hold or holding. */
+function isEnded({ status }: Meeting): boolean {
+  return status === 'done' || status === 'dropped'
+}
+
+/** Whether the view shows `meeting`: one still to hold or holding always, an ended one only on the clock's day it ended, its booked day when it was never started. */
 function isShown(meeting: Meeting, { now, zone }: Clock): boolean {
-  if (meeting.status === 'scheduled' || meeting.status === 'started') return true
-  return dayOf(meeting.at, zone) === dayOf(now, zone)
+  return !isEnded(meeting) || dayOf(meeting.endedAt ?? meeting.at, zone) === dayOf(now, zone)
 }
 
 /** What the Meetings view draws beside the list: the open cards' keys, the last run's answer and the second line asked. */
 export type MeetingsShown = { readonly open: readonly string[]; readonly answer: MeetingAnswer | null; readonly asked: MeetingAsked | null }
 
 /**
- * The Meetings view: the header, what the last run press answered, and the meetings the clock's day shows (isShown),
- * those whose key (meetingKey) `open` holds with their cards open, the one `asked` names with its second line; or why
+ * The Meetings view: the header, what the last run press answered, and the meetings the clock's day shows (isShown), the
+ * ended ones last under their heading, those whose key (meetingKey) `open` holds with their cards open, the one `asked` names with its second line; or why
  * none show. `tasks` are the register's, for a card's task titles; the clock's `now` marks the next meeting `now` once
  * its time came, and its zone prints a Move's tomorrow time.
  */
@@ -279,7 +293,10 @@ export function meetingsBlocks(view: MeetingsView, { open, answer, asked }: Meet
       if (shown.length === 0) return [...header, ...told, note(NO_MEETINGS)]
       const next = shown.find(meeting => meeting.status === 'scheduled' && !meeting.missed)?.id ?? null
       const context: BlockContext = { open: new Set(open), tasks: new Map(tasks.map(task => [task.id, task])), asked, saving: view.saving ?? null, clock }
-      return [...header, ...told, ...shown.map(meeting => meetingBlock(meeting, standingOf(meeting, next), context))]
+      const blocksOf = (meetings: readonly Meeting[]) => meetings.map(meeting => meetingBlock(meeting, standingOf(meeting, next), context))
+      const ended = shown.filter(isEnded)
+      const endedHead = ended.length === 0 ? [] : [heading(`${VIEW}:ended`, [{ text: `Ended (${ended.length})`, dim: true }])]
+      return [...header, ...told, ...blocksOf(shown.filter(meeting => !isEnded(meeting))), ...endedHead, ...blocksOf(ended)]
     }
   }
 }

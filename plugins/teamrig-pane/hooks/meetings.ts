@@ -20,7 +20,6 @@ import { TICK_MS, type Timer } from './live'
 import { meetingsOf, withMissed, type MeetingRows, type TeamHome } from './meetings-document'
 import { publishedMark, type PublishedFiles } from './published-documents'
 import { cliArgv, failureLines, linesOf, type CliRun, type CliSource } from './teamrig-cli'
-import type { TimeZone } from './core/read/index'
 import type { Clock } from './zone'
 
 /** A list read takes no lock: far under this, unless the machine is swamped. */
@@ -65,16 +64,26 @@ function isTexts(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.every(item => typeof item === 'string')
 }
 
+/** A printed time as epoch ms; null for none (an older teamrig prints no start or end), undefined for a value that is no time. */
+function printedTime(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return null
+  const time = typeof value === 'string' ? Date.parse(value) : Number.NaN
+  return Number.isNaN(time) ? undefined : time
+}
+
 /** A meeting as the CLI prints it; null for one missing a field or holding one of another type. */
 export function parseMeeting(value: unknown): Meeting | null {
   if (!isRecord(value)) return null
-  const { id, at, atText, minutes, session, tasks, about, brief, status, missed } = value
+  const { id, atText, minutes, session, tasks, about, brief, status, missed } = value
   const joining = value['with']
-  const time = typeof at === 'string' ? Date.parse(at) : Number.NaN
-  if (typeof id !== 'string' || Number.isNaN(time) || typeof atText !== 'string' || typeof minutes !== 'number') return null
+  const at = printedTime(value['at'])
+  const startedAt = printedTime(value['startedAt'])
+  const endedAt = printedTime(value['endedAt'])
+  if (typeof at !== 'number' || startedAt === undefined || endedAt === undefined) return null
+  if (typeof id !== 'string' || typeof atText !== 'string' || typeof minutes !== 'number') return null
   if (typeof session !== 'string' || !isTexts(joining) || !isTexts(tasks) || typeof about !== 'string') return null
   if ((brief !== null && typeof brief !== 'string') || !isStatus(status) || typeof missed !== 'boolean') return null
-  return { id, at: time, atText, minutes, session, with: joining, tasks, about, brief, status, missed }
+  return { id, at, atText, minutes, session, with: joining, tasks, about, brief, status, missed, startedAt, endedAt }
 }
 
 /** The meetings `meeting list --all --json` printed and how many of them it could not read; null for output that is no list. */
@@ -131,20 +140,23 @@ export function timedRun(run: MeetingRun, clock: Clock): TimedRun {
 }
 
 /**
- * `meeting` as teamrig leaves it once `run` passed, its time printed in `zone` as the CLI prints it. A postponed one
- * keeps its tasks: teamrig drops those already answered, which only the list read after the run can tell.
+ * `meeting` as teamrig leaves it once `run`, pressed at the clock's now, passed: its time printed in the clock's zone as
+ * the CLI prints it, its start and end at the press. One dropped before it started has no end; one moved or postponed
+ * has neither. A postponed one keeps its tasks: teamrig drops those already answered, which only the list read after
+ * the run can tell.
  */
-export function expectedMeeting(meeting: Meeting, run: TimedRun, zone: TimeZone): Meeting {
+export function expectedMeeting(meeting: Meeting, run: TimedRun, { now, zone }: Clock): Meeting {
+  const endedAt = meeting.startedAt === null ? null : now
   switch (run.verb) {
     case 'start':
-      return { ...meeting, status: 'started', missed: false }
+      return { ...meeting, status: 'started', missed: false, startedAt: now, endedAt: null }
     case 'end':
-      return { ...meeting, status: 'done', missed: false }
+      return { ...meeting, status: 'done', missed: false, endedAt }
     case 'drop':
-      return { ...meeting, status: 'dropped', missed: false }
+      return { ...meeting, status: 'dropped', missed: false, endedAt }
     case 'move':
     case 'postpone':
-      return { ...meeting, status: 'scheduled', at: run.at, atText: zone.weekdayMinute(new Date(run.at)), missed: false }
+      return { ...meeting, status: 'scheduled', at: run.at, atText: zone.weekdayMinute(new Date(run.at)), missed: false, startedAt: null, endedAt: null }
   }
 }
 
@@ -170,12 +182,12 @@ export function runOutcome(id: string, verb: MeetingRun['verb'], run: CliRun): M
 
 type MeetingList = Extract<MeetingsView, { kind: 'list' }>
 
-/** A press's change not settled yet: the run on its meeting, the zone its time prints in, and whether teamrig did it. */
-type HeldChange = { readonly id: string; readonly run: TimedRun; readonly zone: TimeZone; readonly isPassed: boolean }
+/** A press's change not settled yet: the run on its meeting, the clock at the press (kept, so each redraw is the same), and whether teamrig did it. */
+type HeldChange = { readonly id: string; readonly run: TimedRun; readonly clock: Clock; readonly isPassed: boolean }
 
 /** `list` with `held`'s meeting as teamrig leaves it, by time as teamrig lists them. */
-function changedList(list: MeetingList, { id, run, zone }: HeldChange): MeetingList {
-  const meetings = list.meetings.map(meeting => (meeting.id === id ? expectedMeeting(meeting, run, zone) : meeting))
+function changedList(list: MeetingList, { id, run, clock }: HeldChange): MeetingList {
+  const meetings = list.meetings.map(meeting => (meeting.id === id ? expectedMeeting(meeting, run, clock) : meeting))
   return { ...list, meetings: meetings.sort((a, b) => a.at - b.at) }
 }
 
@@ -298,7 +310,7 @@ export class LiveMeetings {
     try {
       const clock = await this.ports.clock()
       const timed = timedRun(run, clock)
-      this.held = { id, run: timed, zone: clock.zone, isPassed: false }
+      this.held = { id, run: timed, clock, isPassed: false }
       await this.draw()
       return runOutcome(id, run.verb, await this.ports.run(cliArgv(cli.main, await this.args(meetingWords(id, timed))), RUN_TIMEOUT_MS))
     } catch (error) {
