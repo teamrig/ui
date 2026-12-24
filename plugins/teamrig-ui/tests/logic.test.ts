@@ -1545,10 +1545,11 @@ describe('source', () => {
     expect(snap?.tasks.map(task => task.id)).toEqual(['T1', 'T2', 'T3', 'T4', 'T5', 'T6'])
 
     const big = new MemoryFiles()
-    big.write(PATHS.events, bigRegister(20_000).join('\n'))
+    // Cut inside the last task, so its done line is missing: a round 2,000 would end between two tasks.
+    big.write(PATHS.events, bigRegister(2_003).join('\n'))
     const all = await new TaskRegisterSource(big, PATHS, TEAM_SETTINGS, null).poll({ claudeSession: S1, pinned: 'po', now: NOW })
-    // po's 408 and the last task, its done line past the 20,000th; none of the 3,673 finished a month ago.
-    expect(all?.tasks.length).toBe(409)
+    // po's 40 and the last task, its done line past the 2,003rd; none of the 368 finished a month ago.
+    expect(all?.tasks.length).toBe(41)
     expect(all?.problem).toBe(null)
   })
 
