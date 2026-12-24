@@ -764,7 +764,8 @@ export const register: Register = on => {
               spawn: request => $.process.spawn({ ...request, cwd: e.cwd }),
               cli: () => cli.refind(),
               asker: () => asker.take(),
-              isPublished: async () => (await reader.look(await $.clock.now())) !== null,
+              now: () => $.clock.now(),
+              publisher: now => reader.look(now),
             })
       const follows = new Refresher({ feed, every: (ms, fn) => $.clock.every(ms, fn) }, [registerSubject({ refresh: stream => started.refresh(stream), documents: held, asker, refollow: () => follows.refollow() })])
       refresher = follows

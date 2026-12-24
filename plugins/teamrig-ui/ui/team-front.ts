@@ -277,7 +277,8 @@ export class TeamFront {
             spawn: request => deps.spawn(cliArgvOf(request.argv), { cwd: deps.cwd, ...teamEnv }),
             cli: () => Promise.resolve(cli),
             asker: () => asker.take(),
-            isPublished: async () => (await published.look(deps.now())) !== null,
+            now: () => Promise.resolve(deps.now()),
+            publisher: now => published.look(now),
           })
     const refresher = new Refresher({ feed, every: deps.every }, [registerSubject({ refresh: stream => live.refresh(stream), documents: held, asker, refollow: () => refresher.refollow() })])
     this.#refresher = refresher

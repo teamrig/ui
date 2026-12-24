@@ -117,6 +117,7 @@ describe('refollowIfMoved', () => {
 })
 
 const INDEX: PublishedIndex = {
+  pid: 7,
   at: 1_000,
   revisions: new Map([['tasks', 't2'], ['steps', 's2']]),
   builtAt: new Map(),

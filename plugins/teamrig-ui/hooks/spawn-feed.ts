@@ -2,7 +2,9 @@
 // `teamrig events --json` and reading its stdout's pieces as frames (change-feed.ts). One follower serves a whole team
 // (T5655): it runs `events --json --publish`, which also writes the team's documents for every tab to read as files,
 // and a tab that finds another's publisher live (its index fresh), or whose publisher teamrig ends for another one
-// (stderr `ENDED another events --publish ...`), ends `handed-over` and starts nothing. A teamrig older than
+// (stderr `ENDED another events --publish ...`), ends `handed-over` and starts nothing. A publisher killed leaves its
+// index behind, fresh for over a minute, so a tab passes over the index of the publisher it ran itself, and over one that
+// missed its beat (T7917). A teamrig older than
 // `--publish` refuses it before any hello: that CLI is remembered and followed with the plain words, for the documents
 // followed as the pane's asker, until another CLI is found. The engine ties the child to the loop reading it: leaving
 // the loop, `return()` on the stream or the module unloading kills it, so `stop` returns the stream and a reloaded pane
@@ -15,6 +17,7 @@ import { shownText } from './shown-text'
 import { cliArgv, linesOf, type TeamrigCli } from './teamrig-cli'
 import { frameReader, type ChangeFeed, type FeedEnd, type FeedHandle, type FeedListener } from './change-feed'
 import { messageOf } from './errors'
+import type { PublishedIndex } from './published-documents'
 import type { SpawnEnd, SpawnStream } from './spawn-stream'
 
 export type SpawnFeedPorts = {
@@ -24,9 +27,19 @@ export type SpawnFeedPorts = {
   readonly cli: () => Promise<TeamrigCli>
   /** Who the pane asks as: a plain follower watches the documents a read as the same asker builds. */
   readonly asker: () => ReadAsker
-  /** True while a live publisher writes the team's documents (its index is fresh); a rejection is taken as none. */
-  readonly isPublished: () => Promise<boolean>
+  readonly now: () => Promise<number>
+  /** The live index of the team's publisher at `now` (PublishedReader.look), null for none; a rejection is taken as none. */
+  readonly publisher: (now: number) => Promise<PublisherMark | null>
 }
+
+/** Which publisher wrote an index, and when. */
+export type PublisherMark = Pick<PublishedIndex, 'at' | 'pid'>
+
+/**
+ * How old an index may be before a tab tries to publish itself: it is rewritten each 30 s, so past this it missed a beat.
+ * The publisher's lock decides: with a late one still alive, the try is refused.
+ */
+export const MISSED_BEAT_MS = 40_000
 
 /** Enough of stderr to say why a follower could not start; a refusal is one line. */
 export const STDERR_KEPT_CHARS = 2_000
@@ -71,17 +84,60 @@ type ChildEnd =
   | { readonly kind: 'exited'; readonly end: SpawnEnd; readonly hasSaidHello: boolean; readonly stderr: string }
   | { readonly kind: 'broke'; readonly hasPulled: boolean; readonly reason: string }
 
-async function isPublishedNow(ports: SpawnFeedPorts): Promise<boolean> {
-  try {
-    return await ports.isPublished()
-  } catch {
-    return false
+/** Tells whether another publisher serves the team, by the index and by how this tab's own publishers ended. */
+class PublisherWatch {
+  private readonly ports: SpawnFeedPorts
+  /** The pid of the publisher this tab last ran, as its index names it; null when unknown. */
+  private own: Promise<number | null> = Promise.resolve(null)
+  /** When the index last passed over was written; null when there was none. */
+  private passedOver: number | null = null
+  /** The passed-over index whose publisher then proved alive: it counts until it moves or goes stale. */
+  private refusedAt: number | null = null
+
+  constructor(ports: SpawnFeedPorts) {
+    this.ports = ports
+  }
+
+  /** True while another tab's publisher serves the team, so this tab starts none. */
+  async isServed(): Promise<boolean> {
+    this.passedOver = null
+    try {
+      const now = await this.ports.now()
+      const index = await this.ports.publisher(now)
+      if (index === null) return false
+      if (index.at === this.refusedAt) return true
+      const isOwn = index.pid !== null && index.pid === (await this.own)
+      if (!isOwn && now - index.at < MISSED_BEAT_MS) return true
+      this.passedOver = index.at
+      return false
+    } catch {
+      return false
+    }
+  }
+
+  /** This tab's publisher said hello, which it does once it wrote its index: that index names its pid. */
+  saidHello(): void {
+    this.own = this.pidNow()
+  }
+
+  /** This tab's try was refused because another publisher holds the team: one try for each index it wrote. */
+  wasRefused(): void {
+    this.refusedAt = this.passedOver
+  }
+
+  private async pidNow(): Promise<number | null> {
+    try {
+      return (await this.ports.publisher(await this.ports.now()))?.pid ?? null
+    } catch {
+      return null
+    }
   }
 }
 
 export function spawnFeed(ports: SpawnFeedPorts): ChangeFeed {
   /** The CLI that refused `--publish`: followed with the plain words until another one is found. */
   let refusedPublishBy: string | null = null
+  const watch = new PublisherWatch(ports)
   return {
     follow: (documents: readonly string[], listener: FeedListener): FeedHandle => {
       let isStopped = false
@@ -91,13 +147,16 @@ export function spawnFeed(ports: SpawnFeedPorts): ChangeFeed {
         isStopped = true
       }
       /** Runs one child to its end, handing its frames to the listener. */
-      const runChild = async (argv: readonly string[]): Promise<ChildEnd> => {
+      const runChild = async (argv: readonly string[], onHello?: () => void): Promise<ChildEnd> => {
         let hasSaidHello = false
         let hasPulled = false
         let stderr = ''
         const read = frameReader({
           onFrame: frame => {
-            if (frame.event === 'hello') hasSaidHello = true
+            if (frame.event === 'hello') {
+              hasSaidHello = true
+              onHello?.()
+            }
             if (!isStopped) listener.onFrame(frame)
           },
           onProblem: reason => {
@@ -132,12 +191,12 @@ export function spawnFeed(ports: SpawnFeedPorts): ChangeFeed {
       }
       /** The publisher; false when this CLI refused it before any hello, so the plain words follow at once. */
       const publish = async (main: string): Promise<boolean> => {
-        if (await isPublishedNow(ports)) {
+        if (await watch.isServed()) {
           end('handed-over')
           return true
         }
         if (isStopped) return true
-        const child = await runChild(cliArgv(main, publishWords()))
+        const child = await runChild(cliArgv(main, publishWords()), () => watch.saidHello())
         if (child.kind === 'stopped') return true
         if (child.kind === 'broke') {
           broke(child)
@@ -147,7 +206,9 @@ export function spawnFeed(ports: SpawnFeedPorts): ChangeFeed {
           refusedPublishBy = main
           return false
         }
-        end(HANDED_OVER.test(child.stderr) ? 'handed-over' : 'ended')
+        const isHandedOver = HANDED_OVER.test(child.stderr)
+        if (isHandedOver && !child.hasSaidHello) watch.wasRefused()
+        end(isHandedOver ? 'handed-over' : 'ended')
         return true
       }
       void (async () => {

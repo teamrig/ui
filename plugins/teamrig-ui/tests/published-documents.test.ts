@@ -42,6 +42,12 @@ describe('parseIndex', () => {
     ])
   })
 
+  test('names the publisher that wrote it; none when the index gives no pid', () => {
+    expect(parseIndex(index(NOW), NOW)?.pid).toBe(7)
+    expect(parseIndex(index(NOW, { publisher: { version: '0.514.0' } }), NOW)?.pid).toBeNull()
+    expect(parseIndex(index(NOW, { publisher: 'x' }), NOW)?.pid).toBeNull()
+  })
+
   test('an index past PUBLISHER_STALE_MS, either way, is no live one', () => {
     expect(parseIndex(index(NOW - PUBLISHER_STALE_MS + 1), NOW)).not.toBeNull()
     expect(parseIndex(index(NOW - PUBLISHER_STALE_MS), NOW)).toBeNull()
