@@ -51,6 +51,7 @@ import { standDown } from './successor'
 import { NO_FEED } from './change-feed'
 import { DocumentSource } from './document-source'
 import { PublishedReader } from './published-documents'
+import type { DocumentName } from './read-document'
 import { LiveRegister, pinKey, type LivePorts } from './live'
 import { Refresher } from './refresher'
 import type { IndexWatch } from './index-watch'
@@ -774,6 +775,8 @@ export const register: Register = on => {
           ? null
           : registerWatch({ reader, now: () => $.clock.now(), every: (ms, fn) => $.clock.every(ms, fn), documents: held, moved: marks => follows.moved(marks) })
       indexing = watching
+      // What the views of one document each read in place of a run, while the publisher lives.
+      const publishedFiles = reader === null || watching === null ? null : { index: () => watching.current(), document: (name: DocumentName) => reader.document(name) }
       pinning = {
         pin: async area => {
           await started.pin(area)
@@ -896,9 +899,11 @@ export const register: Register = on => {
               publish: async shown => {
                 await update($, replies, () => shown)
               },
+              published: publishedFiles,
             })
       replying = repliesLive
       if (repliesLive === null) await update($, replies, () => NO_TEAM_REPLIES)
+      else watching?.listen(moves => void repliesLive.moved(moves))
       // teamrig keeps the owner's decisions and the leaders' calls (`teamrig read decisions`); the tab cuts them to its window.
       const overviewLive =
         teamFiles === null

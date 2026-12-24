@@ -689,6 +689,8 @@ It reads no tracker or reply file: one run of the installed teamrig's `read` com
 `unchanged` while its files stand. It needs teamrig 0.534.0 or later: an older one refuses the read, and the tab says
 `The replies owed could not be read:` and why. A problem teamrig names in the document draws a `WARN` line over the
 replies; a run that fails after one worked keeps the replies last read under a `WARN` line. There is no Find field.
+While a tab's `teamrig events --publish` keeps the `replies` document written, the tab reads that file in place of the
+run, as soon as the publisher's index says it moved, and a file it cannot read has the run answer.
 
 ### Overview
 
