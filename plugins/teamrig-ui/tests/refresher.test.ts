@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { Every } from '../hooks/bounded-run'
 import type { ChangeFeed, FeedEnd, FeedListener } from '../hooks/change-feed'
-import { GAP_MS, POLL_MS, RESTART_MAX_MS, RESTART_MIN_MS, Refresher, type RefreshAsk, type Subject } from '../hooks/refresher'
+import { FILE_GAP_MS, GAP_MS, POLL_MS, RESTART_MAX_MS, RESTART_MIN_MS, Refresher, type RefreshAsk, type Subject } from '../hooks/refresher'
 
 /** Lets every promise already settled run its continuations. */
 async function settle(): Promise<void> {
@@ -225,6 +225,45 @@ describe('Refresher', () => {
     expect(tasks.reads).toBe(2)
     await clock.advance(1)
     expect(tasks.reads).toBe(3)
+  })
+
+  test('an index move reads at once inside the gap a run keeps, and then once per FILE_GAP_MS (T7801)', async () => {
+    const { tasks, inbox, refresher, feed, clock } = await live()
+    feed.stream().onFrame(changed(['tasks', 'r8']))
+    await settle()
+    expect(tasks.reads).toBe(2)
+    await clock.advance(FILE_GAP_MS)
+    refresher.moved([{ document: 'tasks', revision: 'r9' }])
+    await settle()
+    expect(tasks.reads).toBe(3)
+    refresher.moved([{ document: 'tasks', revision: 'r10' }])
+    refresher.moved([{ document: 'tasks', revision: 'r11' }])
+    await clock.advance(FILE_GAP_MS - 1)
+    expect(tasks.reads).toBe(3)
+    await clock.advance(1)
+    expect(tasks.reads).toBe(4)
+    expect(inbox.reads).toBe(1)
+  })
+
+  test('a frame after an index read still waits the whole gap a run keeps (T7801)', async () => {
+    const { tasks, refresher, feed, clock } = await live()
+    refresher.moved([{ document: 'tasks', revision: 'r8' }])
+    await settle()
+    feed.stream().onFrame(changed(['tasks', 'r9']))
+    await clock.advance(GAP_MS - 1)
+    expect(tasks.reads).toBe(2)
+    await clock.advance(1)
+    expect(tasks.reads).toBe(3)
+  })
+
+  test('an index move to the revision held, of a document no view draws, or after a stop reads nothing (T7801)', async () => {
+    const { tasks, refresher } = await live()
+    refresher.moved([{ document: 'tasks', revision: 'r7' }, { document: 'meetings', revision: 'm1' }])
+    await settle()
+    refresher.stop()
+    refresher.moved([{ document: 'tasks', revision: 'r8' }])
+    await settle()
+    expect(tasks.reads).toBe(1)
   })
 
   test('a mark with the revision held reads nothing; one with no revision reads', async () => {
