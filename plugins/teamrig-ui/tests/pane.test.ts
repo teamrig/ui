@@ -5,9 +5,10 @@ import { BANNER_FILL_KEY, BANNER_KEY, BANNER_OPEN_KEY, BANNER_OPEN_LABEL, NOTHIN
 import { LABEL_CELLS } from '../hooks/card'
 import { READ_EVERY_MS } from '../hooks/document-source'
 import { barKeys, KEY_GROUPS } from '../hooks/keys-page'
+import { LOOK_MS } from '../hooks/index-watch'
 import { POLL_MS } from '../hooks/live'
 import { DOCUMENTS_FOLDER, INDEX_FILE } from '../hooks/published-documents'
-import { POLL_MS as REGISTER_POLL } from '../hooks/refresher'
+import { FILE_GAP_MS, POLL_MS as REGISTER_POLL } from '../hooks/refresher'
 import type { Files } from '../hooks/source'
 import type { CliRun } from '../hooks/teamrig-cli'
 import { cells } from '../hooks/width'
@@ -15,7 +16,7 @@ import { machineZoneOf } from '../hooks/zone'
 import { EVENT_VERSION, type HireRecord, type RetireRecord } from '../hooks/core/read/index'
 import type { JsonRecord } from '../hooks/read-document'
 import { fakeRead, type FakeDisk } from './fake-read'
-import { askedOf, printed, statsAskedOf, statsDocument, statsTask, type StatsAsked } from './served-documents'
+import { askedOf, printed, statsAskedOf, statsDocument, statsTask, task, tasksDocument, type StatsAsked } from './served-documents'
 import { HOUR, NOW, S1, S2, bigRegister, createLine, iso, markLine, statusLine, updateLine, verifyingLine, waitingLine } from './fixtures'
 import { hire, retire } from './team-fixtures'
 
@@ -29,6 +30,8 @@ const MARKS = '/Homes/tester/.teamrig/teams/web/state/inbox-marks.jsonl'
 const INBOX = '/Homes/tester/.teamrig/teams/web/state/inbox/po.md'
 /** The index a team's one `events --publish` keeps beside the register (T5655); a poll looks at it before any read. */
 const PUBLISHED_INDEX = `/Homes/tester/.teamrig/teams/web/state/${DOCUMENTS_FOLDER}/${INDEX_FILE}`
+/** The `tasks` document the same publisher writes beside its index. */
+const PUBLISHED_TASKS = `/Homes/tester/.teamrig/teams/web/state/${DOCUMENTS_FOLDER}/tasks.json`
 
 /**
  * The engine resolves each $.fs path the host’s way before a hook sees it: Windows puts the drive on
@@ -653,6 +656,26 @@ test('a register of 2,000 events is read once: a redraw, a switch of view and a 
   // The work bound is proven by the reads above; wall time only guards against a slowdown many times over, since gates
   // run at below-normal CPU priority beside other sessions' work.
   expect(performance.now() - started).toBeLessThan(4_000)
+})
+
+test("a move of the publisher's index is drawn docked by the look, before the poll and with no run for it", async ($, on) => {
+  const { clock, disk, readRuns } = await start(on)
+  const publish = (revision: string, titles: readonly string[]) => {
+    disk.write(PUBLISHED_TASKS, [JSON.stringify(tasksDocument(revision, titles.map((title, i) => task(`T${i + 1}`, { title: { text: title, source: 'team' }, owner: 'po' }))))])
+    disk.write(PUBLISHED_INDEX, [JSON.stringify({ interface: '1.0', at: iso(clock.now()), documents: [{ document: 'tasks', revision }], inbox: [] })])
+  }
+  publish('published-1', ['Ship the task pane'])
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
+  expect(await pane.find({ text: /Ship the task pane/ })).toBeDefined()
+  // Past the gap of the first read, so only the look and the files' gap stand between the move and its drawing.
+  await clock.advance(FILE_GAP_MS)
+  publish('published-2', ['Ship the task pane', 'Draw the index move'])
+  const runs = readRuns.length
+  expect(LOOK_MS + FILE_GAP_MS).toBeLessThan(REGISTER_POLL - FILE_GAP_MS)
+  await clock.advance(LOOK_MS + FILE_GAP_MS)
+  expect(await pane.find({ text: /Draw the index move/ })).toBeDefined()
+  expect(readRuns.slice(runs).filter(run => run.includes('tasks'))).toEqual([])
 })
 
 test("docked, a list of 200 tasks draws the words of only the tasks its window shows, each other task's press a stand-in under its key", async ($, on) => {
