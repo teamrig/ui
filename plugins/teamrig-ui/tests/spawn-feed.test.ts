@@ -8,7 +8,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { FeedEnd, FeedFrame } from '../hooks/change-feed'
 import type { ReadAsker } from '../hooks/read-port'
-import { eventsWords, followable, publishWords, spawnFeed, STDERR_KEPT_CHARS } from '../hooks/spawn-feed'
+import { eventsWords, followable, MISSED_BEAT_MS, publishWords, spawnFeed, STDERR_KEPT_CHARS, type PublisherMark } from '../hooks/spawn-feed'
 import { CliHolder, findTeamrigCli, type TeamrigCli } from '../hooks/teamrig-cli'
 import { ScriptedChild } from './scripted-child'
 
@@ -17,6 +17,9 @@ async function settle(): Promise<void> {
 }
 
 const FOUND: TeamrigCli = { kind: 'found', main: 'cli/teamrig.js' }
+const NOW = Date.parse('2026-12-24T21:00:00.000Z')
+/** Another tab's publisher, its index just written. */
+const OTHER: PublisherMark = { at: NOW, pid: 70 }
 const ASKER: ReadAsker = { session: 'api', conversation: 'c-1' }
 
 /** A publisher of a teamrig older than `--publish`: refused before any hello. */
@@ -33,7 +36,7 @@ function rig(cli: TeamrigCli | Error = FOUND, asker: ReadAsker = ASKER, publishe
   const children: ScriptedChild[] = []
   const publishers: ScriptedChild[] = []
   const heard: string[] = []
-  let isPublished: boolean | Error = false
+  let index: PublisherMark | null | Error = null
   let looks = 0
   const feed = spawnFeed({
     spawn: request => {
@@ -46,9 +49,10 @@ function rig(cli: TeamrigCli | Error = FOUND, asker: ReadAsker = ASKER, publishe
     },
     cli: () => (cli instanceof Error ? Promise.reject(cli) : Promise.resolve(cli)),
     asker: () => asker,
-    isPublished: () => {
+    now: () => Promise.resolve(NOW),
+    publisher: () => {
       looks += 1
-      return isPublished instanceof Error ? Promise.reject(isPublished) : Promise.resolve(isPublished)
+      return index instanceof Error ? Promise.reject(index) : Promise.resolve(index)
     },
   })
   const listener = {
@@ -61,8 +65,8 @@ function rig(cli: TeamrigCli | Error = FOUND, asker: ReadAsker = ASKER, publishe
     publishers,
     heard,
     looks: () => looks,
-    setPublished: (value: boolean | Error) => {
-      isPublished = value
+    setIndex: (value: PublisherMark | null | Error) => {
+      index = value
     },
     follow: (documents: readonly string[]) => feed.follow(documents, listener),
   }
@@ -195,7 +199,8 @@ describe('spawnFeed', () => {
       },
       cli: () => Promise.resolve(FOUND),
       asker: () => ASKER,
-      isPublished: () => Promise.resolve(false),
+      now: () => Promise.resolve(NOW),
+      publisher: () => Promise.resolve(null),
     })
     feed.follow(['tasks'], {
       onFrame: frame => heard.push(frame.event),
@@ -259,7 +264,8 @@ describe('spawnFeed', () => {
       },
       cli: () => holder.refind(),
       asker: () => ASKER,
-      isPublished: () => Promise.resolve(false),
+      now: () => Promise.resolve(NOW),
+      publisher: () => Promise.resolve(null),
     })
     const listener = {
       onFrame: (frame: FeedFrame) => heard.push(frame.event),
@@ -305,16 +311,16 @@ describe('spawnFeed publishing the team (T5655)', () => {
   })
 
   test("another tab's live publisher hands over at once: nothing is started", async () => {
-    const { children, publishers, heard, setPublished, follow } = rig(FOUND, ASKER, true)
-    setPublished(true)
+    const { children, publishers, heard, setIndex, follow } = rig(FOUND, ASKER, true)
+    setIndex(OTHER)
     follow(['tasks'])
     await settle()
     expect([publishers.length, children.length, heard]).toEqual([0, 0, ['end handed-over']])
   })
 
   test('a look at the index that fails is taken as no publisher', async () => {
-    const { publishers, heard, setPublished, follow } = rig(FOUND, ASKER, true)
-    setPublished(new Error('EBUSY'))
+    const { publishers, heard, setIndex, follow } = rig(FOUND, ASKER, true)
+    setIndex(new Error('EBUSY'))
     follow(['tasks'])
     await settle()
     expect([publishers.length, heard]).toEqual([1, []])
@@ -335,6 +341,63 @@ describe('spawnFeed publishing the team (T5655)', () => {
     await settle()
     expect(lost.heard).toEqual(['end handed-over'])
     expect(taken.heard).toEqual(['hello tasks@r1,inbox@i1', 'end handed-over'])
+  })
+
+  test('a tab whose own publisher was killed starts another at once, though the index it left is fresh (T7917)', async () => {
+    const { publishers, heard, setIndex, follow } = rig(FOUND, ASKER, true)
+    follow(['tasks'])
+    await settle()
+    setIndex({ at: NOW, pid: 41 })
+    publishers[0]?.write(HELLO)
+    await settle()
+    publishers[0]?.end({ code: null, signal: 'SIGKILL' })
+    await settle()
+    follow(['tasks'])
+    await settle()
+    expect([publishers.length, heard]).toEqual([2, ['hello tasks@r1,inbox@i1', 'end ended']])
+  })
+
+  test("after its own publisher ended, another tab's index is still handed over to (T7917)", async () => {
+    const { publishers, heard, setIndex, follow } = rig(FOUND, ASKER, true)
+    follow(['tasks'])
+    await settle()
+    setIndex({ at: NOW, pid: 41 })
+    publishers[0]?.write(HELLO)
+    await settle()
+    publishers[0]?.end({ code: null, signal: 'SIGKILL' })
+    await settle()
+    setIndex(OTHER)
+    follow(['tasks'])
+    await settle()
+    expect([publishers.length, heard.at(-1)]).toEqual([1, 'end handed-over'])
+  })
+
+  test('an index that missed its beat is no live publisher; one just short of it is (T7917)', async () => {
+    const late = rig(FOUND, ASKER, true)
+    late.setIndex({ at: NOW - MISSED_BEAT_MS, pid: 70 })
+    late.follow(['tasks'])
+    const inTime = rig(FOUND, ASKER, true)
+    inTime.setIndex({ at: NOW - MISSED_BEAT_MS + 1, pid: 70 })
+    inTime.follow(['tasks'])
+    await settle()
+    expect([late.publishers.length, inTime.publishers.length]).toEqual([1, 0])
+  })
+
+  test('a try refused by a late publisher is made once for each index it wrote (T7917)', async () => {
+    const { publishers, heard, setIndex, follow } = rig(FOUND, ASKER, true)
+    setIndex({ at: NOW - MISSED_BEAT_MS, pid: 70 })
+    follow(['tasks'])
+    await settle()
+    publishers[0]?.write('ENDED another events --publish serves team core; read what it publishes\n', 'stderr')
+    publishers[0]?.end({ code: 0, signal: null })
+    await settle()
+    follow(['tasks'])
+    await settle()
+    expect([publishers.length, heard]).toEqual([1, ['end handed-over', 'end handed-over']])
+    setIndex({ at: NOW - MISSED_BEAT_MS - 1, pid: 70 })
+    follow(['tasks'])
+    await settle()
+    expect(publishers.length).toBe(2)
   })
 
   test('a teamrig that refuses --publish is followed plain at once, and not asked to publish again', async () => {
