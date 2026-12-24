@@ -221,8 +221,7 @@ export function sameView(a: Snapshot, b: Snapshot): boolean {
     a.ownerSource !== b.ownerSource ||
     JSON.stringify(a.focus) !== JSON.stringify(b.focus) ||
     JSON.stringify(a.plan) !== JSON.stringify(b.plan) ||
-    JSON.stringify(a.ownerCards) !== JSON.stringify(b.ownerCards) ||
-    JSON.stringify(a.taskCounts) !== JSON.stringify(b.taskCounts)
+    JSON.stringify(a.ownerCards) !== JSON.stringify(b.ownerCards)
   )
     return false
   if (a.tasks.length !== b.tasks.length) return false

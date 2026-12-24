@@ -5,9 +5,10 @@
 // tasks and cards, numbers and ids only. Each team's week (T1713) is its own week file's and its child teams', summed
 // while they share one reset. Pure: the source holds the document and reads the weeks, this turns them into nodes,
 // teamRows into the rows a drawing shows.
-import type { SessionOwnerCards, SessionTaskCounts, TaskCounts, TaskRow } from '../types'
+import type { SessionOwnerCards, TaskRow, TaskStatus } from '../types'
 import type { Roster, TeamWeekSummary } from './core/read/index'
 import type { SessionHire, SessionLaunch, SessionRetire, SessionRow, SessionsRead, TeamRow as ServedTeam } from './sessions-document'
+import { ACTIVE_STATUSES } from './task-words'
 
 /** A role a team config gives a session (`roles`), as teamrig's Roster names it. */
 export type Role = ReturnType<Roster['rolesOf']>[number]
@@ -15,8 +16,8 @@ export type Role = ReturnType<Roster['rolesOf']>[number]
 /** A task a session has in progress. */
 export type CurrentTask = { readonly id: string; readonly title: string }
 
-/** A session's tasks counted, and whether a compaction archived its team's tasks finished long ago, which they miss. */
-export type SessionTasks = SessionTaskCounts & { readonly archived: boolean }
+/** A session's tasks counted over the rows the pane holds: its active ones, the verifying among them, and those done within HELD_DAYS (done.ts); a dropped one counts nowhere. */
+export type SessionTasks = { readonly active: number; readonly verifying: number; readonly done: number }
 
 export type TeamFacts = {
   readonly team: string
@@ -111,9 +112,6 @@ export type SessionFacts = {
 /** The cards of a session with none on the owner. */
 const NO_CARDS: SessionOwnerCards = { due: [], later: [] }
 
-/** The counts of a session that owns no task. */
-const NO_TASKS: SessionTaskCounts = { done: 0, verifying: 0, total: 0 }
-
 type NodeBase = { readonly key: string; readonly children: readonly TeamTreeNode[] }
 
 /**
@@ -139,9 +137,11 @@ function currentTasks(tasks: readonly TaskRow[] | null, id: string): CurrentTask
 }
 
 /** The tasks `id` owns, counted; zeros for none, null when the register is not read. */
-function countsOf(counts: TaskCounts | null, id: string): SessionTasks | null {
-  if (counts === null) return null
-  return { ...(counts.bySession[id] ?? NO_TASKS), archived: counts.archived }
+function countsOf(tasks: readonly TaskRow[] | null, id: string): SessionTasks | null {
+  if (tasks === null) return null
+  const own = tasks.filter(task => task.owner === id)
+  const having = (status: TaskStatus): number => own.filter(task => task.status === status).length
+  return { active: own.filter(task => ACTIVE_STATUSES.includes(task.status)).length, verifying: having('verifying'), done: having('done') }
 }
 
 /** The cards `id` has on the owner; null when the register is not read. */
@@ -151,13 +151,12 @@ function cardsOf(cards: Readonly<Record<string, SessionOwnerCards>> | null, id: 
 }
 
 /**
- * What the pane's register says of one team's sessions: its tasks, each session's cards on the owner (a session with
- * none absent) and each session's tasks counted.
+ * What the pane's register says of one team's sessions: its tasks and each session's cards on the owner (a session
+ * with none absent).
  */
 export type TeamRegister = {
   readonly tasks: readonly TaskRow[]
   readonly ownerCards: Readonly<Record<string, SessionOwnerCards>>
-  readonly taskCounts: TaskCounts
 }
 
 /** What the tree is built from. */
@@ -181,7 +180,7 @@ function factsOf(row: SessionRow, register: TeamRegister | null): SessionFacts {
   return {
     ...served,
     now: currentTasks(register?.tasks ?? null, id),
-    tasks: countsOf(register?.taskCounts ?? null, id),
+    tasks: countsOf(register?.tasks ?? null, id),
     decisions: cardsOf(register?.ownerCards ?? null, id),
   }
 }
