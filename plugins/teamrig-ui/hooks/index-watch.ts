@@ -29,6 +29,8 @@ export type IndexMoves = {
   readonly index: PublishedIndex | null
   /** The documents whose revision or build time moved, or that came or went. */
   readonly documents: readonly string[]
+  /** Those of `documents` built again at the revision they had, as the clock alone moves a document past its `validUntil` (T6145). */
+  readonly rebuilt: readonly string[]
   /** The sessions whose inbox moved in the same way. */
   readonly inboxes: readonly string[]
 }
@@ -46,6 +48,14 @@ function movedNames<Revision>(before: Entries<Revision> | null, after: Entries<R
       before?.revisions.get(name) !== after?.revisions.get(name) ||
       before?.builtAt.get(name) !== after?.builtAt.get(name),
   )
+}
+
+/** Those of `names` that both indexes have at one revision: only their build time moved. */
+function rebuiltNames(names: readonly string[], before: PublishedIndex | null, after: PublishedIndex | null): string[] {
+  return names.filter(name => {
+    const revision = after?.revisions.get(name)
+    return revision !== undefined && before?.revisions.get(name) === revision
+  })
 }
 
 function inboxEntries(index: PublishedIndex | null): Entries<string | null> | null {
@@ -132,9 +142,10 @@ export class IndexWatch {
     this.stamp = stamp
     if (before === index) return
     const documents = movedNames(before, index)
+    const rebuilt = rebuiltNames(documents, before, index)
     const inboxes = movedNames(inboxEntries(before), inboxEntries(index))
     const isLiveMoved = (before === null) !== (index === null)
     if (!isLiveMoved && documents.length === 0 && inboxes.length === 0) return
-    for (const listener of [...this.listeners]) listener({ index, documents, inboxes })
+    for (const listener of [...this.listeners]) listener({ index, documents, rebuilt, inboxes })
   }
 }

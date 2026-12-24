@@ -92,13 +92,16 @@ export function registerSubject(ports: RegisterSubjectPorts): Subject {
 }
 
 /**
- * What `moves` marks for a register asking as `session`: each document at its revision in the index, and the inbox at
- * that session's own. An index that is gone marks nothing, as the refresher's tick then reads.
+ * What `moves` marks for a register asking as `session`: each document at its revision in the index, one built again at
+ * the revision it had with none, as a mark at the revision held reads nothing (T6145), and the inbox at that session's own. An index that is gone marks nothing, as the refresher's tick then reads.
  */
 export function indexMarks(moves: IndexMoves, session: string | null): readonly DocumentMark[] {
   const { index } = moves
   if (index === null) return []
-  const documents = moves.documents.map(document => ({ document, revision: index.revisions.get(document) ?? null }))
+  const documents = moves.documents.map(document => ({
+    document,
+    revision: moves.rebuilt.includes(document) ? null : (index.revisions.get(document) ?? null),
+  }))
   if (session === null || !moves.inboxes.includes(session)) return documents
   return [...documents, { document: 'inbox', revision: index.inbox.get(session) ?? null }]
 }

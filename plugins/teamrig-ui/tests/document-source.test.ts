@@ -929,11 +929,11 @@ class FakePublished implements PublishedPort {
   /** The inbox files by session; a session with one has a build time in the index. */
   readonly inboxFiles = new Map<string, JsonRecord | string>()
 
-  /** Publishes `documents` and marks each in a live index, with `inbox` marks by session. */
-  publish(documents: readonly JsonRecord[], inbox: Record<string, string | null> = {}): void {
+  /** Publishes `documents` and marks each in a live index, with `inbox` marks by session and `builtAt` times by document. */
+  publish(documents: readonly JsonRecord[], inbox: Record<string, string | null> = {}, builtAt: Record<string, number> = {}): void {
     for (const document of documents) this.files.set(String(document['document']), document)
     const revisions = new Map(documents.map(document => [String(document['document']), String(document['revision'])]))
-    this.index = { at: NOW, pid: 7, revisions, builtAt: new Map(), inbox: new Map(Object.entries(inbox)), inboxBuiltAt: new Map([...this.inboxFiles.keys()].map(session => [session, NOW])) }
+    this.index = { at: NOW, pid: 7, revisions, builtAt: new Map(Object.entries(builtAt)), inbox: new Map(Object.entries(inbox)), inboxBuiltAt: new Map([...this.inboxFiles.keys()].map(session => [session, NOW])) }
   }
 
   look(): Promise<PublishedIndex | null> {
@@ -1196,18 +1196,36 @@ describe('DocumentSource: the published documents (T5655)', () => {
     expect(published.reads).toEqual([])
   })
 
-  test('a plan past its validUntil is read by one run, at most once per READ_EVERY_MS', async () => {
+  test('a plan past its validUntil starts no run while a publisher serves; its file is read once built again, at the same revision (T6145)', async () => {
     const { teamrig, published, source } = publishedRig()
     const validUntil = NOW + 1_000
     teamrig.plan = planDocument('p1', [planned('T1')], { validUntil: new Date(validUntil).toISOString() })
+    published.publish([teamrig.plan], { api: 'i1' }, { plan: NOW - 1 })
+    await drawn(source)
+    teamrig.taken()
+    expect(await source.poll(input({ now: validUntil }))).toBeNull()
+    expect(published.reads).toEqual([])
+    published.publish([planDocument('p1', [planned('T2')])], { api: 'i1' }, { plan: validUntil + 1 })
+    const again = await drawn(source, { now: validUntil + 2 })
+    expect(published.reads).toEqual(['plan'])
+    expect(again.plan?.tasks.map(place => place.id)).toEqual(['T2'])
+    expect(await source.poll(input({ now: validUntil + READ_EVERY_MS }))).toBeNull()
+    expect(published.reads).toEqual(['plan'])
+    expect(teamrig.asked).toEqual([])
+  })
+
+  test('a file that could not be read is tried again once it was built again at the same revision (T6145)', async () => {
+    const { teamrig, published, source } = publishedRig()
     published.publish([], { api: 'i1' })
     await drawn(source)
     teamrig.taken()
-    expect(await source.poll(input({ now: validUntil - 1 }))).toBeNull()
-    await drawn(source, { now: validUntil })
-    expect(teamrig.taken()).toEqual([{ documents: ['plan'], session: 'api', unless: null, conversation: 'c-1' }])
-    expect(await source.poll(input({ now: validUntil + READ_EVERY_MS - 1 }))).toBeNull()
-    await drawn(source, { now: validUntil + READ_EVERY_MS })
+    published.publish([tasksDocument('t9', [task('T9')])], { api: 'i1' }, { tasks: NOW + 1 })
+    published.files.set('tasks', 'EBUSY')
+    await drawn(source, { now: NOW + 2 })
     expect(teamrig.taken()).toHaveLength(1)
+    published.publish([tasksDocument('t9', [task('T9')])], { api: 'i1' }, { tasks: NOW + 3 })
+    expect(titles(await drawn(source, { now: NOW + 4 }))).toEqual(['T9 Title of T9'])
+    expect(published.reads).toEqual(['tasks', 'tasks'])
+    expect(teamrig.asked).toEqual([])
   })
 })
