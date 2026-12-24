@@ -14,13 +14,17 @@
 // starts over once a stream stayed open that long, so a follower that dies at its start is not started every second.
 // A stream that ended `handed-over` (another tab publishes the team's documents, T5655) waits no restart: each tick
 // follows again, so the tab takes over within POLL_MS of that publisher's end, and until then the tick reads every
-// view from its files. Runs nothing itself: reads and the stream are its ports.
+// view from its files. What the publisher's index says moved (`moved`, index-watch.ts) is read from files with no run,
+// so it waits out FILE_GAP_MS from the last read's start and not GAP_MS (T7801). Runs nothing itself: reads and the
+// stream are its ports.
 import type { Every } from './bounded-run'
 import type { ChangeFeed, DocumentMark, FeedEnd, FeedFrame, FeedHandle } from './change-feed'
 import type { Timer } from './live'
 
 /** The least time from one read of a view to its next. */
 export const GAP_MS = 5_000
+/** The least time from a read of a view to one the published index asked for, which reads files and starts no run. */
+export const FILE_GAP_MS = 1_000
 /** How often a view reads while no stream tells it when to. */
 export const POLL_MS = 10_000
 export const RESTART_MIN_MS = 1_000
@@ -67,6 +71,10 @@ type Tracked = {
   hasFailed: boolean
   /** Runs from a read's start; null once GAP_MS passed. */
   gap: Timer | null
+  /** Runs from a read's start; null once FILE_GAP_MS passed. */
+  fileGap: Timer | null
+  /** True from an index move marking it to its next read: that read waits for `fileGap` alone. */
+  isFileMoved: boolean
 }
 
 /** One start-to-stop life: what a late timer or answer of an earlier one must not touch. */
@@ -91,7 +99,7 @@ type Run = {
 
 /** A subject as a run starts it: to be read at once. */
 function tracking(subject: Subject): Tracked {
-  return { subject, marks: new Map(), mustRead: true, isBusy: false, hasFailed: false, gap: null }
+  return { subject, marks: new Map(), mustRead: true, isBusy: false, hasFailed: false, gap: null, fileGap: null, isFileMoved: false }
 }
 
 async function isDrawn(subject: Subject): Promise<boolean> {
@@ -157,6 +165,18 @@ export class Refresher {
   /** Tells that what is drawn changed (a switch of view, the dock opened): a view left stale while hidden reads now. */
   viewChanged(): void {
     if (this.run !== null) this.pumpAll(this.run)
+  }
+
+  /** Takes what the published index says moved: a view not holding one of `marks` reads, FILE_GAP_MS from its last read. */
+  moved(marks: readonly DocumentMark[]): void {
+    const run = this.run
+    if (run === null) return
+    for (const tracked of run.tracked) {
+      if (!marks.some(({ document }) => tracked.subject.documents.includes(document))) continue
+      this.mark(tracked, marks)
+      tracked.isFileMoved = true
+    }
+    this.pumpAll(run)
   }
 
   /**
@@ -276,6 +296,11 @@ export class Refresher {
     for (const tracked of run.tracked) void this.pump(run, tracked)
   }
 
+  /** Whether `tracked` waits out the gap its next read keeps: the files' when the index asked for it. */
+  private isInGap(tracked: Tracked): boolean {
+    return tracked.isFileMoved ? tracked.fileGap !== null : tracked.gap !== null
+  }
+
   /** Whether `tracked` has something to read: a forced read, or a mark its subject does not hold; marks it holds go. */
   private isStale(tracked: Tracked): boolean {
     this.dropHeld(tracked)
@@ -289,9 +314,23 @@ export class Refresher {
     }
   }
 
+  /** Starts both gaps over from the read starting now; the end of each reads what was marked meanwhile. */
+  private startGaps(run: Run, tracked: Tracked): void {
+    this.drop(run, tracked.gap)
+    this.drop(run, tracked.fileGap)
+    tracked.gap = this.once(run, GAP_MS, () => {
+      tracked.gap = null
+      void this.pump(run, tracked)
+    })
+    tracked.fileGap = this.once(run, FILE_GAP_MS, () => {
+      tracked.fileGap = null
+      void this.pump(run, tracked)
+    })
+  }
+
   /** Reads `tracked` when it is stale, drawn, not reading and past its gap; else leaves it as it is. */
   private async pump(run: Run, tracked: Tracked): Promise<void> {
-    if (this.run !== run || tracked.isBusy || tracked.gap !== null || !this.isStale(tracked)) return
+    if (this.run !== run || tracked.isBusy || this.isInGap(tracked) || !this.isStale(tracked)) return
     tracked.isBusy = true
     let didRead = false
     try {
@@ -304,10 +343,8 @@ export class Refresher {
         isFollowed: run.isLive && tracked.subject.documents.every(document => run.served.has(document)),
       }
       tracked.marks.clear()
-      tracked.gap = this.once(run, GAP_MS, () => {
-        tracked.gap = null
-        void this.pump(run, tracked)
-      })
+      tracked.isFileMoved = false
+      this.startGaps(run, tracked)
       didRead = true
       tracked.hasFailed = !(await hasRead(tracked.subject, ask))
     } finally {
