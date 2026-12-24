@@ -121,6 +121,15 @@ describe('meetingsBlocks', () => {
     expect(blockOf(blocks, 'meeting:M2').card?.map(textOf)).toEqual(['    │ About        About M2', SCHEDULED_PRESSES])
   })
 
+  test('a meeting being saved says so, dim, and its open card offers no presses, nor a second line; the others keep theirs (T7888)', () => {
+    const shown = shownOf({ open: [meetingKey('M3'), meetingKey('M4')], asked: { id: 'M3', ask: 'move' } })
+    const blocks = meetingsBlocks({ ...LIST, saving: 'M3' }, shown, TASKS, CLOCK)
+    const saved = blockOf(blocks, 'meeting:M3')
+    expect(saved.rows[0]?.spans.at(-1)).toEqual({ text: 'saving', dim: true })
+    expect(saved.card?.flatMap(meetsOf)).toEqual([])
+    expect(blockOf(blocks, 'meeting:M4').card?.at(-1)?.spans.map(span => span.text).join('')).toBe(SCHEDULED_PRESSES)
+  })
+
   test('an asked Move or Postpone offers in an hour or tomorrow at its time on the team clock, each with Back', () => {
     const moved = blockOf(meetingsBlocks(LIST, shownOf({ open: [meetingKey('M3')], asked: { id: 'M3', ask: 'move' } }), TASKS, CLOCK), 'meeting:M3').card
     expect(moved?.slice(-2).map(textOf)).toEqual([SCHEDULED_PRESSES, '    │ Move M3 to:  [In 1 h]  [Tomorrow 15:00 UTC]  [Back]'])
