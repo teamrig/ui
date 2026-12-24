@@ -31,7 +31,7 @@ describe('guards', () => {
 
   test('a document name is one the pane asks for', () => {
     for (const name of DOCUMENT_NAMES) expect(isDocumentName(name)).toBe(true)
-    expect(isDocumentName('meetings')).toBe(false)
+    expect(isDocumentName('weather')).toBe(false)
     expect(isDocumentName(1)).toBe(false)
   })
 })
@@ -95,11 +95,11 @@ describe('parseDocument', () => {
   })
 
   test('another major is refused before its name is read', () => {
-    expect(parseDocument({ interface: '2.0', document: 'meetings' }).kind).toBe('unreadable')
+    expect(parseDocument({ interface: '2.0', document: 'weather' }).kind).toBe('unreadable')
   })
 
   test('a document the pane does not ask for is passed over', () => {
-    expect(parseDocument({ interface: '1.1', document: 'meetings', meetings: [] })).toEqual({ kind: 'passed-over' })
+    expect(parseDocument({ interface: '1.1', document: 'weather', weather: [] })).toEqual({ kind: 'passed-over' })
   })
 
   test('says what a value lacks', () => {
@@ -126,7 +126,7 @@ describe('readAnswer', () => {
   })
 
   test('passes over a document the pane does not ask for, with no problem', () => {
-    expect(readAnswer(JSON.stringify({ interface: '1.2', document: 'meetings' }))).toEqual({ documents: [], unreadable: [] })
+    expect(readAnswer(JSON.stringify({ interface: '1.2', document: 'weather' }))).toEqual({ documents: [], unreadable: [] })
   })
 
   test('reads nothing from an empty answer', () => {

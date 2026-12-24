@@ -846,6 +846,7 @@ export const register: Register = on => {
         teamFiles === null
           ? null
           : new LiveMeetings(cli, {
+              published: publishedFiles === null ? null : { ...publishedFiles, home: { team: teamFiles.team, dir: teamFiles.dir } },
               run: (argv, timeoutMs) => run(argv, { cwd: e.cwd, timeoutMs }),
               caller: async () => (await $.env.get('TEAMRIG_SESSION')) ?? (await read($, snapshot)).area,
               isShown: async () => (await read($, view)) === 'meetings' && (await read($, size)) !== 'minimized',
@@ -862,6 +863,7 @@ export const register: Register = on => {
             })
       scheduling = meetingsLive
       if (meetingsLive === null) await update($, meetings, () => NO_TEAM_MEETINGS)
+      else watching?.listen(moves => void meetingsLive.moved(moves))
       // teamrig counts the stats (`teamrig read stats`); the held sessions document places the teams above the pane's.
       const statsLive =
         teamFiles === null

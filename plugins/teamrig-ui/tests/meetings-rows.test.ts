@@ -105,6 +105,13 @@ describe('meetingsBlocks', () => {
     ])
   })
 
+  test('a brief teamrig serves by a name alone is plain text, with no press', () => {
+    const [block] = meetingsBlocks({ kind: 'list', meetings: [{ ...NEXT, brief: 'M3.md', isBriefCut: true }], unreadable: 0 }, { open: [meetingKey('M3')], answer: null, asked: null }, [], CLOCK).slice(1)
+    const spans = (block?.card ?? []).flatMap(row => row.spans)
+    expect(spans.some(span => span.text === 'M3.md')).toBe(true)
+    expect(spans.filter(span => span.file !== undefined)).toEqual([])
+  })
+
   test('a started meeting offers End and Postpone; a meeting with no one joining, no tasks and no brief shows its about and presses alone', () => {
     const blocks = meetingsBlocks(LIST, shownOf({ open: [meetingKey('M1'), meetingKey('M2')] }), TASKS, CLOCK)
     const started = blockOf(blocks, 'meeting:M1').card
