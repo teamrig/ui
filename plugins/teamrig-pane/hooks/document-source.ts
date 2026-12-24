@@ -203,7 +203,7 @@ export class DocumentSource implements SnapshotSource {
   }
 
   /**
-   * Who the last run that answered asked as: the session whose inbox is held, else none. An event follower asks as
+   * Who the last run that answered asked as, or the area whose inbox was last taken from its file: the session whose inbox is held, else none. An event follower asks as
    * the same, so the revisions it marks are of the documents this source holds. Null before a run answered.
    */
   get asker(): ReadAsker | null {
@@ -316,7 +316,11 @@ export class DocumentSource implements SnapshotSource {
     const place = this.placeOf(team, input.pinned)
     const area = place.areaName === null ? null : place.area
     if (area !== null && this.isInboxDue(index, area)) {
-      if (index.inboxBuiltAt.has(area) && (await this.hasTakenInbox(published, area, problems))) isTaken = true
+      if (index.inboxBuiltAt.has(area) && (await this.hasTakenInbox(published, area, problems))) {
+        // The inbox held is this area's from here on, as after a run that asked as it: what follows the asker moves with it.
+        this.lastAsker = { session: area, conversation: input.claudeSession }
+        isTaken = true
+      }
       else fallback.unshift('inbox')
     }
     const names: readonly PolledName[] = fallback

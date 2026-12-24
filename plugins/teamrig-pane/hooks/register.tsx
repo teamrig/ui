@@ -53,7 +53,8 @@ import { DocumentSource } from './document-source'
 import { PublishedReader } from './published-documents'
 import { LiveRegister, pinKey, type LivePorts } from './live'
 import { Refresher } from './refresher'
-import { FollowedAsker, refollowIfMoved, registerSubject, type HeldDocuments } from './register-subject'
+import type { IndexWatch } from './index-watch'
+import { FollowedAsker, refollowIfMoved, registerSubject, registerWatch, type HeldDocuments } from './register-subject'
 import { spawnFeed } from './spawn-feed'
 import {
   AT_LOG_LIST,
@@ -551,6 +552,8 @@ export const register: Register = on => {
   let live: LiveRegister | null = null
   /** Says when the register reads again, from teamrig's event stream or its tick (refresher.ts); set when the register is bound. */
   let refresher: Refresher | null = null
+  /** Looks at the publisher's index for what moved (index-watch.ts); set when the register is bound, null with no team. */
+  let indexing: IndexWatch | null = null
   /** Pins the register to an area, then follows the stream as it if the source now asks as another; set when the register is bound. */
   let pinning: { pin(area: string | null): Promise<void> } | null = null
   /**
@@ -610,6 +613,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     live?.stop()
     refresher?.stop()
+    indexing?.stop()
     tracked?.stop()
     logging?.stop()
     recalling?.stop()
@@ -691,6 +695,7 @@ export const register: Register = on => {
     const bind = async (places: Exclude<Places, { kind: 'unset' }>): Promise<void> => {
       live?.stop()
       refresher?.stop()
+      indexing?.stop()
       logging?.stop()
       recalling?.stop()
       teaming?.stop()
@@ -763,6 +768,11 @@ export const register: Register = on => {
             })
       const follows = new Refresher({ feed, every: (ms, fn) => $.clock.every(ms, fn) }, [registerSubject({ refresh: stream => started.refresh(stream), documents: held, asker, refollow: () => follows.refollow() })])
       refresher = follows
+      const watching =
+        reader === null
+          ? null
+          : registerWatch({ reader, now: () => $.clock.now(), every: (ms, fn) => $.clock.every(ms, fn), documents: held, moved: marks => follows.moved(marks) })
+      indexing = watching
       pinning = {
         pin: async area => {
           await started.pin(area)
@@ -929,6 +939,7 @@ export const register: Register = on => {
       await started.refresh()
       started.startTick((ms, fn) => $.clock.every(ms, fn))
       follows.start()
+      watching?.start()
       logLive?.startTimers((ms, fn) => $.clock.every(ms, fn))
       previousLive?.startTimers((ms, fn) => $.clock.every(ms, fn))
       teamLive?.startTimers((ms, fn) => $.clock.every(ms, fn))
