@@ -3,7 +3,8 @@
 // it follows, through scripted children (tests/scripted-child.ts).
 import { describe, expect, test } from 'claude-code/testing'
 import { POLL_MS as FOLLOW_MS, TICK_MS, type Timer } from '../hooks/live'
-import { GAP_MS, POLL_MS } from '../hooks/refresher'
+import { LOOK_MS } from '../hooks/index-watch'
+import { FILE_GAP_MS, GAP_MS, POLL_MS } from '../hooks/refresher'
 import { INITIAL_STATE } from '../hooks/pane-state'
 import { MemoryStore } from '../hooks/pane-store'
 import { registerPaths } from '../hooks/source'
@@ -320,6 +321,26 @@ describe("the UI's team", () => {
     expect(runs.slice(atStart).some(ran => askedOf(ran.argv).documents.includes('tasks'))).toBe(false)
   })
 
+  test('a move of the published index is drawn by the look alone, with no tick and no run, until a stop (T7917)', async () => {
+    const { team, store, runs, files, timers } = rig({ args: { team: null, session: 'api' } })
+    await team.start()
+    await drain()
+    const atStart = runs.length
+    files.write(`${PUBLISHED}/tasks.json`, JSON.stringify(tasksDocument('published-1', [task('T1'), task('T2'), task('T3')])))
+    files.write(`${PUBLISHED}/${INDEX_FILE}`, JSON.stringify({ interface: '1.0', at: new Date(NOW).toISOString(), documents: [{ document: 'tasks', revision: 'published-1' }], inbox: [] }))
+    const looks = timers.filter(timer => timer.ms === LOOK_MS)
+    expect(looks).toHaveLength(1)
+    looks[0]?.fire()
+    await drain()
+    for (const gap of timers.filter(timer => timer.ms === FILE_GAP_MS && !timer.isCancelled)) gap.fire()
+    const count = async (): Promise<number> => (await store.read('snapshot')).tasks.length
+    for (let round = 0; round < 40 && (await count()) < 3; round += 1) await drain()
+    expect(await count()).toBe(3)
+    expect(runs.slice(atStart).some(ran => askedOf(ran.argv).documents.includes('tasks'))).toBe(false)
+    team.stop()
+    expect(looks[0]?.isCancelled).toBe(true)
+  })
+
   test("draws the session the environment's TEAMRIG_SESSION names when the command line names none", async () => {
     const { team, store } = rig({ env: { TEAMRIG_SESSION: 'po' } })
     await team.start()
@@ -535,11 +556,11 @@ describe("the UI follows the session the person last typed in (T5101)", () => {
     expect(snapshot.area).toBe('ops')
     expect(snapshot.tasks.map(task => task.id)).toEqual(['T9'])
     expect(rigged.runs.at(-1)?.argv.slice(-2)).toEqual(['--team', 'shop'])
-    // The old team's tick and refresher poll are stopped; the new team's run beside the follow.
+    // The old team's tick, refresher poll and index look are stopped; the new team's run beside the follow.
     const periods = (cancelled: boolean): number[] =>
-      rigged.timers.filter(timer => timer.isCancelled === cancelled && timer.ms !== GAP_MS).map(timer => timer.ms).sort((a, b) => a - b)
-    expect(periods(true)).toEqual([POLL_MS, TICK_MS])
-    expect(periods(false)).toEqual([FOLLOW_MS, POLL_MS, TICK_MS])
+      rigged.timers.filter(timer => timer.isCancelled === cancelled && timer.ms !== GAP_MS && timer.ms !== FILE_GAP_MS).map(timer => timer.ms).sort((a, b) => a - b)
+    expect(periods(true)).toEqual([LOOK_MS, POLL_MS, TICK_MS])
+    expect(periods(false)).toEqual([LOOK_MS, FOLLOW_MS, POLL_MS, TICK_MS])
   })
 
   test('a damaged record, no record and the same prompt again change nothing', async () => {

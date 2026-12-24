@@ -41,6 +41,8 @@ export type RefreshAsk = { readonly marked: readonly string[]; readonly isFollow
 export type Subject = {
   /** The documents its view draws from, by the names `teamrig events` takes; at least one. */
   readonly documents: readonly string[]
+  /** The documents it also draws from that only the publisher's files bring it: no stream is asked for them; none when absent. */
+  readonly fileDocuments?: readonly string[]
   /** True when its view also draws from what no document serves: the tick reads it while a stream is live too. */
   readonly polls: boolean
   /** True while its view is drawn. A rejection is taken as not drawn. */
@@ -172,8 +174,10 @@ export class Refresher {
     const run = this.run
     if (run === null) return
     for (const tracked of run.tracked) {
-      if (!marks.some(({ document }) => tracked.subject.documents.includes(document))) continue
-      this.mark(tracked, marks)
+      const { documents, fileDocuments = [] } = tracked.subject
+      const drawn = marks.filter(({ document }) => documents.includes(document) || fileDocuments.includes(document))
+      if (drawn.length === 0) continue
+      for (const { document, revision } of drawn) tracked.marks.set(document, revision)
       tracked.isFileMoved = true
     }
     this.pumpAll(run)
