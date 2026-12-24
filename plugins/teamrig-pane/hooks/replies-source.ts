@@ -4,12 +4,20 @@
 // picks: its own session's, or the team's, which is also what a pane drawing no session reads. teamrig serves no
 // `replies` before interface 1.19 and refuses a run naming it: that refusal is the failure the tab shows. The revision
 // held is handed back, so teamrig answers `unchanged` from its files' stamps, except when the scope or session moved.
+// While the team's publisher keeps `replies` written (published-documents.ts), the tab takes its file in place of a
+// run (T7917): the file holds the whole team's, so one session's are the rows it answers, the filter `--owner` makes.
+// A move of the index reads at once (moved), and a poll that finds the file already taken reads nothing. With no live
+// index, or a file that cannot be read, the run above answers.
 // Like the Stats tab (stats-source.ts) it writes the view only when it changed, reads every POLL_MS (live.ts) and only
 // while the tab shows; a press reads at once (refresh), and one made during a read runs another after it. A run that
 // fails, or a document that cannot be read, draws the rows last read with why; before any read the view fails.
 import type { RepliesScope, RepliesView, ReplyRow } from '../types'
+import type { BodyRead } from './document-fields'
 import { Held } from './held-document'
+import type { IndexMoves } from './index-watch'
 import { POLL_MS, type Timer } from './live'
+import { publishedMark, type PublishedFiles } from './published-documents'
+import type { ReadDocument } from './read-document'
 import { readDocuments, type ReadNarrowing, type ReadPorts } from './read-port'
 import { repliesOf } from './replies-document'
 import type { CliSource } from './teamrig-cli'
@@ -24,6 +32,8 @@ export type RepliesPorts = ReadPorts & {
   /** The scope the tab picked. */
   scope: () => Promise<RepliesScope>
   publish: (view: RepliesView) => Promise<void>
+  /** What the team's publisher wrote; null where the pane reads only through runs. */
+  published: PublishedFiles | null
 }
 
 /** What a read asks for: the scope as read, which is the team's when no session is drawn, and the session it names. */
@@ -48,8 +58,20 @@ export function narrowingOf(ask: RepliesAsk): ReadNarrowing {
   return ask.scope === 'own' && ask.session !== null ? { owner: ask.session } : {}
 }
 
+/** The rows of `document` that `ask` draws: a run narrowed them already, the published file holds the whole team's. */
+function askedRows(document: ReadDocument, ask: RepliesAsk): BodyRead<readonly ReplyRow[]> {
+  const read = repliesOf(document)
+  if (read.kind === 'unreadable' || ask.scope === 'team') return read
+  return { ...read, value: read.value.filter(row => row.answerer === ask.session) }
+}
+
 /** The document held for one ask: a move of scope or session reads anew, holding no revision. */
-type Asked = { readonly key: string; readonly document: Held<readonly ReplyRow[]> }
+type Asked = {
+  readonly key: string
+  readonly document: Held<readonly ReplyRow[]>
+  /** The index's mark of the published file `document` holds; null when a run answered it. */
+  mark: string | null
+}
 
 /** Reads the replies owed again while the Replies tab shows, and writes them when they changed. */
 export class LiveReplies {
@@ -87,6 +109,11 @@ export class LiveReplies {
     }
   }
 
+  /** Takes one move of the publisher's index: one that names the replies reads them at once, when the tab shows. */
+  async moved({ documents }: Pick<IndexMoves, 'documents'>): Promise<void> {
+    if (documents.includes('replies')) await this.poll()
+  }
+
   /** Reads the replies again and writes them when they changed; asked during a read, it reads again after that one. */
   async refresh(): Promise<void> {
     if (this.isRefreshing) {
@@ -117,20 +144,26 @@ export class LiveReplies {
     }
   }
 
-  /** The asked replies as teamrig serves them now, or as last read with why a newer read failed. */
+  /** The asked replies as the published file or teamrig serves them now, or as last read with why a newer read failed. */
   private async read(ask: RepliesAsk): Promise<RepliesView> {
-    const narrowing = narrowingOf(ask)
-    const held = this.heldFor(JSON.stringify(ask)).document
+    const asked = this.heldFor(ask)
+    const held = asked.document
+    if ((await this.hasTakenFile(asked)) && held.value !== null) {
+      return { kind: 'replies', scope: ask.scope, session: ask.session, rows: held.value, problems: held.lines, isLastRead: false }
+    }
     const result = await readDocuments(
       this.cli.current(),
       this.ports,
       [{ name: 'replies', held: held.revision }],
       { session: ask.session, conversation: await this.ports.conversation() },
-      narrowing,
+      narrowingOf(ask),
     )
     if (result.kind === 'read') {
       const document = result.documents.get('replies')
-      if (document !== undefined) held.take(document)
+      if (document !== undefined) {
+        held.take(document)
+        asked.mark = null
+      }
     }
     const failed = result.kind === 'failed' ? [result.reason] : result.problems
     const problems = [...failed, ...held.lines]
@@ -140,10 +173,26 @@ export class LiveReplies {
     return { kind: 'replies', scope: ask.scope, session: ask.session, rows, problems, isLastRead }
   }
 
-  /** The document held for `key`, a new one when the scope or session asked moved. */
-  private heldFor(key: string): Asked {
+  /** Has `asked` hold the published file as the live index marks it; false when there is none, or it cannot be read. */
+  private async hasTakenFile(asked: Asked): Promise<boolean> {
+    const { published } = this.ports
+    if (published === null) return false
+    const mark = publishedMark(published.index(), 'replies')
+    if (mark === null) return false
+    if (mark === asked.mark) return true
+    const read = await published.document('replies')
+    if (read.kind === 'unreadable') return false
+    asked.document.take(read.document)
+    if (asked.document.trouble !== null) return false
+    asked.mark = mark
+    return true
+  }
+
+  /** The document held for `ask`, a new one when the scope or session asked moved. */
+  private heldFor(ask: RepliesAsk): Asked {
+    const key = JSON.stringify(ask)
     if (this.asked?.key === key) return this.asked
-    const made: Asked = { key, document: new Held(repliesOf) }
+    const made: Asked = { key, document: new Held(document => askedRows(document, ask)), mark: null }
     this.asked = made
     return made
   }
