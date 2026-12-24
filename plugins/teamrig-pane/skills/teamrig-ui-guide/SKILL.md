@@ -822,7 +822,8 @@ It reads no tracker or reply file: one run of teamrig's `read` serves its `repli
 session's), every 3 seconds while the tab shows and at once on a press, teamrig answering `unchanged` while nothing
 moved. It needs teamrig 0.534.0 or later; an older one refuses the read, and the tab says why. A problem teamrig names
 in the document is a `WARN` line over the replies; a run that fails after one worked keeps the replies last read under
-a `WARN` line. It has no Find field.
+a `WARN` line. It has no Find field. While the team's publisher writes the `replies` document, the tab reads that file as
+soon as it moves, with no run.
 
 ## The Overview tab
 
