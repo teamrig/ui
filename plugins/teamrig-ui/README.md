@@ -573,7 +573,9 @@ In 1 h is an hour from the press, up to the whole minute after; Tomorrow is the 
 on its clock, kept across a clock change. Each runs with `--session <caller>`, the caller being `$TEAMRIG_SESSION`,
 else the area the pane shows, as typing it would. What teamrig answered leads the list: `Moving M3…`, then `Moved M3.`
 with teamrig's lines (`TOLD lead`), or `M3 was not moved:` and why (a teamrig too old for a verb refuses it there). One
-press runs at a time, and the list is read again once it ends.
+press runs at a time, and the list is read again once it ends. The meeting is drawn at the press as teamrig will leave
+it, with a dim `saving` on its row and no presses on its card, until that list is read; a press teamrig refused, or that
+did not finish, is drawn back.
 
 It runs the CLI of the teamrig plugin installed in Claude Code, found once a session from Claude Code's plugin list
 (`plugins/installed_plugins.json` under `$CLAUDE_CONFIG_DIR`, else `~/.claude`), else as the `dist/cli/main.js` beside

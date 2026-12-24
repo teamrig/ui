@@ -233,7 +233,7 @@ const teamTree = atom({ plugin: 'teamrig-ui', key: 'teamTree' } as const, INITIA
 /** The Teams tab's nodes the person opened or closed against their default (team.ts teamRows), by key: a press flips one. */
 const teamToggled = atom({ plugin: 'teamrig-ui', key: 'teamToggled' } as const, INITIAL_STATE.teamToggled)
 /** The Meetings view's list (meetings.ts) is kept under a shape tag too (see SNAPSHOT_SHAPE): bump it when MeetingsView or Meeting changes shape. */
-const MEETINGS_SHAPE = 'meetings-v1'
+const MEETINGS_SHAPE = 'meetings-v2'
 const meetings = atom({ plugin: 'teamrig-ui', key: 'meetings' } as const, INITIAL_STATE.meetings, { shape: MEETINGS_SHAPE })
 /** The Meetings view's meetings whose cards are open (meetings-rows.ts meetingKey), by key: a press on a row flips one. */
 const meetingsOpen = atom({ plugin: 'teamrig-ui', key: 'meetingsOpen' } as const, INITIAL_STATE.meetingsOpen)
