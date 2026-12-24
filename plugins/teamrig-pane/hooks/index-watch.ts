@@ -1,8 +1,8 @@
 // The one look at the publisher's index for every view (T7801): each view polled on a timer of its own, most of them
-// by starting the CLI, so a change took up to a minute to show. Every LOOK_MS this stats the index file, which costs
-// next to nothing, and reads it only when its time or size moved; it then tells its listeners which documents and
-// inboxes have a new revision or a new build (a build the clock made moves the time alone). One look runs at a time: a
-// look slower than LOOK_MS, on a swamped host, makes the ticks meanwhile pass. An index that is gone (its publisher
+// by starting the CLI, so a change took up to a minute to show. Every LOOK_MS this stats the index file, about 3 ms
+// of CPU a look through the engine (12-25), and reads it only when its time or size moved; it then tells its listeners which
+// documents and inboxes have a new revision or a new build (a build the clock made moves the time alone). One look runs
+// at a time: a look slower than LOOK_MS, on a swamped host, makes the ticks meanwhile pass. An index gone (its publisher
 // ended) or past PUBLISHER_STALE_MS is told as none at once, so views go back to their own reads. One that is there but
 // cannot be read (caught mid-write, locked) is looked at again on the next tick, and the last good one stands until it
 // is stale. Reads one file only; runs nothing.
