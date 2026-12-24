@@ -2,11 +2,13 @@
 // the pane's session for its own scope and left whole for the team's, which a pane drawing no session reads too; the
 // revision held handed back, except when the scope or session moved; written only when it changed, read only while
 // the tab shows; a press during a read reads again after it; a failed run or an unreadable document drawn as last read
-// with why, before any read a failed view (T5800).
+// with why, before any read a failed view (T5800). While a live index names the replies, the published file is read in
+// place of a run, narrowed by answerer, at once on the index's move, and a file that cannot be read has the run answer (T7917).
 import { describe, expect, test } from 'claude-code/testing'
 import type { RepliesScope, RepliesView } from '../types'
 import { POLL_MS } from '../hooks/live'
-import type { JsonRecord } from '../hooks/read-document'
+import type { PublishedFiles, PublishedIndex, PublishedRead } from '../hooks/published-documents'
+import { parseDocument, type JsonRecord } from '../hooks/read-document'
 import { LiveReplies, askOf, narrowingOf, scopeOf } from '../hooks/replies-source'
 import { fixedCli, type CliRun, type TeamrigCli } from '../hooks/teamrig-cli'
 import { printed, refused } from './served-documents'
@@ -52,7 +54,7 @@ function flag(words: readonly string[], name: string): string | null {
  * the scope picked and the session drawn set by the test, each run's words after `read`, and each write it made. A
  * closed gate holds `scope` (after it took the pick) until it opens.
  */
-function fakeReplies(cli: TeamrigCli = CLI) {
+function fakeReplies(cli: TeamrigCli = CLI, published: PublishedFiles | null = null) {
   const answers: (CliRun | Error)[] = [printed(repliesDocument('r1'))]
   const runs: (readonly string[])[] = []
   const tab = { shown: true }
@@ -80,8 +82,34 @@ function fakeReplies(cli: TeamrigCli = CLI) {
       if (writes.fail) throw new Error('write refused')
       views.push(view)
     },
+    published,
   })
   return { live, answers, runs, tab, pick, gate, views, writes }
+}
+
+/** The publisher's index naming the replies at `revision`, their file built at `builtAt`. */
+function indexAt(revision: string, builtAt: number): PublishedIndex {
+  return { at: builtAt, pid: 1, revisions: new Map([['replies', revision]]), builtAt: new Map([['replies', builtAt]]), inbox: new Map(), inboxBuiltAt: new Map() }
+}
+
+/** The team's published files as the test sets them, with how often the replies' file was read. */
+function fakePublished() {
+  const desk: { index: PublishedIndex | null; file: JsonRecord | null; reads: number } = { index: null, file: null, reads: 0 }
+  const files: PublishedFiles = {
+    index: () => desk.index,
+    document: async (name): Promise<PublishedRead> => {
+      expect(name).toBe('replies')
+      desk.reads += 1
+      const read = parseDocument(desk.file)
+      return read.kind === 'document' ? read : { kind: 'unreadable', reason: 'no file' }
+    },
+  }
+  return { desk, files }
+}
+
+/** The refs a view draws; its kind when it draws none. */
+function refsOf(view: RepliesView | undefined): readonly string[] | string {
+  return view?.kind === 'replies' ? view.rows.map(({ ref }) => ref) : (view?.kind ?? 'none')
 }
 
 describe('askOf and narrowingOf', () => {
@@ -236,5 +264,85 @@ describe('LiveReplies', () => {
     expect(views.length).toBe(1)
     live.stop()
     expect(timers[0]?.cancelled).toBe(true)
+  })
+})
+
+describe('LiveReplies over the published file', () => {
+  test("draws the session's own rows of the team's file, or all of them, with no run", async () => {
+    const { desk, files } = fakePublished()
+    const { live, runs, pick, views } = fakeReplies(CLI, files)
+    desk.index = indexAt('r1', 1)
+    desk.file = repliesDocument('r1', [reply('b', 'web'), reply('a')], ['replies.json: 1 damaged row(s) left out'])
+    await live.refresh()
+    expect(views).toEqual([
+      { kind: 'replies', scope: 'own', session: 'api', rows: [row('a')], problems: ['replies.json: 1 damaged row(s) left out'], isLastRead: false },
+    ])
+    pick.scope = 'team'
+    await live.refresh()
+    expect(refsOf(views.at(-1))).toEqual(['b', 'a'])
+    expect(runs).toEqual([])
+  })
+
+  test('reads the file again only when its revision or build time moved', async () => {
+    const { desk, files } = fakePublished()
+    const { live, runs, views } = fakeReplies(CLI, files)
+    desk.index = indexAt('r1', 1)
+    desk.file = repliesDocument('r1', [reply('a')])
+    await live.refresh()
+    await live.refresh()
+    expect(desk.reads).toBe(1)
+
+    desk.index = indexAt('r1', 2)
+    desk.file = repliesDocument('r1', [reply('b')])
+    await live.refresh()
+    desk.index = indexAt('r2', 2)
+    desk.file = repliesDocument('r2', [reply('c')])
+    await live.refresh()
+    expect(views.map(refsOf)).toEqual([['a'], ['b'], ['c']])
+    expect([desk.reads, runs.length]).toEqual([3, 0])
+  })
+
+  test("a move of the index naming the replies reads at once while the tab shows; another document's reads nothing", async () => {
+    const { desk, files } = fakePublished()
+    const { live, tab, views } = fakeReplies(CLI, files)
+    desk.index = indexAt('r1', 1)
+    desk.file = repliesDocument('r1', [reply('a')])
+    await live.moved({ documents: ['tasks'] })
+    tab.shown = false
+    await live.moved({ documents: ['replies'] })
+    expect(desk.reads).toBe(0)
+    tab.shown = true
+    await live.moved({ documents: ['tasks', 'replies'] })
+    expect(views.map(refsOf)).toEqual([['a']])
+  })
+
+  test('a file that cannot be read has a run answer, and is tried again', async () => {
+    const { desk, files } = fakePublished()
+    const { live, answers, runs, views } = fakeReplies(CLI, files)
+    answers.splice(0, answers.length, printed(repliesDocument('r1', [reply('run')])))
+    desk.index = indexAt('r1', 1)
+    await live.refresh()
+    desk.file = { ...repliesDocument('r1'), replies: 'none' }
+    await live.refresh()
+    desk.file = repliesDocument('r1', [reply('file')])
+    await live.refresh()
+    expect(views.map(refsOf)).toEqual([['run'], ['file']])
+    expect([desk.reads, runs.length]).toEqual([3, 2])
+  })
+
+  test('with the publisher gone a run answers, and its failure keeps the rows the file gave; a publisher back is read again', async () => {
+    const { desk, files } = fakePublished()
+    const { live, answers, views } = fakeReplies(CLI, files)
+    desk.index = indexAt('r1', 1)
+    desk.file = repliesDocument('r1', [reply('a')])
+    await live.refresh()
+    desk.index = null
+    answers.splice(0, answers.length, refused('busy'), printed(repliesDocument('r2', [reply('run')])))
+    await live.refresh()
+    expect(views.at(-1)).toEqual({ kind: 'replies', scope: 'own', session: 'api', rows: [row('a')], problems: ['REFUSED busy'], isLastRead: true })
+    await live.refresh()
+    desk.index = indexAt('r1', 1)
+    await live.refresh()
+    expect(views.map(refsOf)).toEqual([['a'], ['a'], ['run'], ['a']])
   })
 })

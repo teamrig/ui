@@ -114,6 +114,18 @@ export function parseIndex(value: unknown, now: number): PublishedIndex | null {
   }
 }
 
+/** What `index` says of the file of `name`, its revision and build time in one word that moves with either; null when it names none. */
+export function publishedMark(index: PublishedIndex | null, name: DocumentName): string | null {
+  const revision = index?.revisions.get(name)
+  return index === null || revision === undefined ? null : `${revision} ${index.builtAt.get(name) ?? ''}`
+}
+
+/** The team's published files as a view of one document reads them: the index last looked at (index-watch.ts), and a document's file. */
+export type PublishedFiles = {
+  readonly index: () => PublishedIndex | null
+  readonly document: (name: DocumentName) => Promise<PublishedRead>
+}
+
 /** The document `text` holds when it is the one line of `name` a publisher writes. */
 export function parsePublished(text: string, name: DocumentName): PublishedRead {
   let value: unknown
