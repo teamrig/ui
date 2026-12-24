@@ -41,7 +41,7 @@ describe('sessionCard', () => {
       line('Led by', 'web, then lead'),
       line('Launch', 'the default model and effort'),
       line('Now', 'T1 Add the route'),
-      line('Tasks', '1 done of 4 · 1 verifying'),
+      line('Tasks', '3 active · 1 verifying · 1 done in 8 days'),
       line('Decisions', 'T4 Pick the database'),
       line('Inbox', '2 unread'),
     ])
@@ -73,22 +73,25 @@ describe('sessionCard', () => {
       line('Role', 'lead · leads 2 sessions'),
       line('Launch', 'model opus at xhigh effort'),
       line('Now', 'nothing in progress'),
-      line('Tasks', 'no tasks'),
+      line('Tasks', 'none active or done in 8 days'),
       line('Inbox', '0 unread'),
     ])
   })
 
-  test('its Tasks row: how many it finished of all it owns, how many wait on their proof when any do, and a dim note when the old ones were archived', () => {
+  test('its Tasks row: how many are active, how many of those wait on their proof when any do, and how many it finished in the days the pane holds; a dim note for none', () => {
     const web = sessionOf('acme', 'web')
-    expect(valueOf(sessionCard(web, GUIDE, UTC), 'team-card:acme/web:tasks')).toEqual([{ text: '0 done of 1' }])
+    expect(valueOf(sessionCard(web, GUIDE, UTC), 'team-card:acme/web:tasks')).toEqual([{ text: '1 active' }, SEPARATOR, { text: '0 done in 8 days' }])
     const api = sessionOf('acme', 'api')
-    expect(valueOf(sessionCard(api, GUIDE, UTC), 'team-card:acme/api:tasks')).toEqual([{ text: '1 done of 4' }, SEPARATOR, { text: '1 verifying' }])
-    const rotated = { ...web, tasks: { done: 0, verifying: 0, total: 1, archived: true } }
-    expect(valueOf(sessionCard(rotated, GUIDE, UTC), 'team-card:acme/web:tasks')).toEqual([{ text: '0 done of 1' }, SEPARATOR, { text: 'older ones archived', dim: true }])
-    // One that owns none on a rotated register may have had some archived, so it gives the count and the note.
-    const none = { ...web, tasks: { done: 0, verifying: 0, total: 0, archived: true } }
-    expect(words(sessionCard(none, GUIDE, UTC))).toContain(line('Tasks', '0 done of 0 · older ones archived'))
-    expect(valueOf(sessionCard(sessionOf('acme', 'lead'), GUIDE, UTC), 'team-card:acme/lead:tasks')).toEqual([{ text: 'no tasks', dim: true }])
+    expect(valueOf(sessionCard(api, GUIDE, UTC), 'team-card:acme/api:tasks')).toEqual([
+      { text: '3 active' },
+      SEPARATOR,
+      { text: '1 verifying' },
+      SEPARATOR,
+      { text: '1 done in 8 days' },
+    ])
+    const finished = { ...web, tasks: { active: 0, verifying: 0, done: 2 } }
+    expect(words(sessionCard(finished, GUIDE, UTC))).toContain(line('Tasks', '0 active · 2 done in 8 days'))
+    expect(valueOf(sessionCard(sessionOf('acme', 'lead'), GUIDE, UTC), 'team-card:acme/lead:tasks')).toEqual([{ text: 'none active or done in 8 days', dim: true }])
   })
 
   test("a hired session's card: its hire's day, who hired it and its review day, its job and why; rehired once retired", () => {
@@ -101,7 +104,7 @@ describe('sessionCard', () => {
       line('Scope', "ui's job"),
       line('Reason', 'more hands'),
       line('Now', 'nothing in progress'),
-      line('Tasks', 'no tasks'),
+      line('Tasks', 'none active or done in 8 days'),
     ])
     expect(words(sessionCard(sessionOf('acme', 'ops'), GUIDE, UTC)).slice(0, 5)).toEqual([
       line('Id', 'ops'),

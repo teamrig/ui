@@ -3,7 +3,7 @@
 // and the register put together by teamrig's own read entry (hooks/core/read), so the pane shows what
 // teamrig's commands show, on a register never rotated and on a rotated one alike.
 // File access goes through `Files`, which register.tsx backs with $.fs and tests with a fake.
-import type { AreaSource, DrawnSettings, FoldSnapshot, TaskCounts, TaskRow, TeamLeads, TeamSettings, WorkMark } from '../types'
+import type { AreaSource, DrawnSettings, FoldSnapshot, TaskRow, TeamLeads, TeamSettings, WorkMark } from '../types'
 import {
   assemble,
   indexMarks,
@@ -34,7 +34,6 @@ import { inboxItems } from './inbox'
 import { teamLeads } from './leads'
 import { rowOf } from './log'
 import type { TeamFiles } from './places'
-import { NO_TASK_COUNTS, taskCountsOf } from './task-counts'
 import { taskNumber } from './task-words'
 import { isActive } from './view'
 import { workMarks } from './work'
@@ -257,7 +256,7 @@ export async function readSegment(files: Files, paths: LayoutPaths, n: number): 
  */
 export function unfoldedText(paths: LayoutPaths, plan: ReadPlan, error: SegmentTooBigError): string {
   const why = plan.skipped === undefined ? error.message : `${snapshotNotUsed(paths.snapshot, plan.skipped)}, and ${error.message}`
-  return `${why}, so the history was not read: work marks and task counts are not drawn`
+  return `${why}, so the history was not read: work marks are not drawn`
 }
 
 /**
@@ -365,8 +364,6 @@ export class TaskRegisterSource {
   private tasks: TaskRow[] = []
   /** The sessions' work on their own tasks over the turn log's kept hours, as the events last folded (work.ts). */
   private work: readonly WorkMark[] = []
-  /** Each session's tasks counted over every task folded, finished long ago or not (task-counts.ts), as the events last folded. */
-  private taskCounts: TaskCounts = NO_TASK_COUNTS
   private inbox: WatchedFile<string[]> | null = null
   private lastArea: string | null = null
   private readonly files: Files
@@ -409,7 +406,6 @@ export class TaskRegisterSource {
       const { events } = this.register.current.read
       const atWindowStart = this.register.current.window?.tasks
       this.work = this.keepHours === null ? [] : workMarks(events, now - this.keepHours * HOUR_MS, atWindowStart)
-      this.taskCounts = taskCountsOf(this.register.current.state.tasks.values(), this.register.current.retired !== null)
     }
     const marksChanged = await this.marks.refresh()
     const { byArea, areaBySession } = indexMarks(this.marks.current.marks)
@@ -440,7 +436,6 @@ export class TaskRegisterSource {
       inbox: inboxItems(lines, unread === null ? null : unread.total - unread.lines.length, now),
       problem: joinedProblems([skippedText(this.paths, this.register.current, this.marks.current), this.register.problem]),
       ...this.drawn,
-      taskCounts: this.taskCounts,
       plan: null,
       now,
     }

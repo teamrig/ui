@@ -302,8 +302,6 @@ export type Snapshot = {
    * with no file change. A session with none is absent; none at all from a teamrig older than interface 1.5.
    */
   ownerCards: Readonly<Record<string, SessionOwnerCards>>
-  /** Each session's tasks counted, as the register last folded (hooks/task-counts.ts): recounted when it moves. */
-  taskCounts: TaskCounts
   /**
    * teamrig's plan document as last read (hooks/plan-document.ts): the active tasks in plan order with the answers
    * teamrig's own tree gives of each. Null before a read, from the file fold alone, and from a teamrig that serves
@@ -370,15 +368,6 @@ export type LaterOwnerCard = OwnerCard & { readonly until: string }
 
 /** One session's cards on the owner, as `teamrig meet` asks them: those the lead asks now, then those put off, soonest back first. */
 export type SessionOwnerCards = { readonly due: readonly OwnerCard[]; readonly later: readonly LaterOwnerCard[] }
-
-/** One session's tasks (hooks/task-counts.ts): those done, those verifying, and every one it owns but the dropped. */
-export type SessionTaskCounts = { readonly done: number; readonly verifying: number; readonly total: number }
-
-/**
- * The register's tasks counted by owner (hooks/task-counts.ts), an owner of none absent, and whether a compaction
- * archived the tasks finished long ago, which the counts then miss.
- */
-export type TaskCounts = { readonly bySession: Readonly<Record<string, SessionTaskCounts>>; readonly archived: boolean }
 
 /** Lines quoted for a task (hooks/details.ts) from one part of its ref; `ref` names that part. */
 export type RefQuote = { ref: string; lines: string[] }

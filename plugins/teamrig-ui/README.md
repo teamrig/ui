@@ -516,10 +516,10 @@ type in. It needs the teamrig plugin 0.319.0 or later.
 A card has one labelled line per fact the team's files hold, each only when it has a value: Id (where it differs from the name), Role (its roles in their
 colours and how many sessions it leads, `leads 2 sessions`, or the area it owns), Led by (its leaders, nearest first),
 Launch (the model and effort teamrig starts it on), Hired or Rehired (the day, who hired it, the review day), Scope and
-Reason (its job and why), Now (its tasks in progress, each id a press that opens the task's page), Tasks (how many it
-finished of all it owns but the dropped, and how many wait on their proof: `1 done of 4 · 1 verifying`; a dim `older
-ones archived` once a compaction moved the old ones out of the register, so the counts miss them, and a dim `no tasks`
-for none), Decisions (its cards waiting on the owner now) and Later (those the owner put off, soonest back first, each
+Reason (its job and why), Now (its tasks in progress, each id a press that opens the task's page), Tasks (how many are
+active, how many of those wait on their proof, and how many it finished in the 8 days the pane holds: `3 active · 1
+verifying · 1 done in 8 days`; a dropped one counts nowhere, and a session with neither reads a dim `none active or
+done in 8 days`), Decisions (its cards waiting on the owner now) and Later (those the owner put off, soonest back first, each
 with when it comes back), each id a press that opens the task's page, and Inbox (its unread lines, a press that opens
 its inbox at the first of them, the pane's own area's in the Inbox view). A retired session's card is its id and its retire
 instead: the day and who retired it, why, and the session its tasks went to (Heir). Now, Tasks, Decisions, Later, Inbox and the counts of cards on the owner show only for the
@@ -757,7 +757,7 @@ cards on the owner. From interface 1.6 the `tasks` document marks a description 
 card says so (`description cut (N characters)`); an older teamrig's cards show none.
 
 The team's files still feed what no document serves yet, ids and numbers only (the work marks, the goals'
-ranks, spend, the task counts, whose cards wait on the owner): for these the pane parses and folds the
+ranks, spend, whose cards wait on the owner): for these the pane parses and folds the
 register with teamrig's own modules, so every event type and status teamrig writes reads here too, and a line the pane cannot
 read is one teamrig cannot read either. The lines teamrig's reader skips (unreadable, from a newer
 teamrig, or an event naming no task) are counted on one `WARN` line worded as teamrig's own
@@ -780,7 +780,7 @@ is append-only, about 310 bytes an event in a working register, so `events.jsonl
 read at once`) from its stamp, never read, and the last good tasks stay drawn; a pane started then has
 none to draw. An archive segment over it, needed only when the snapshot cannot be used, is named the same way
 but fails no poll: it is never rewritten, so it is not stat-ed again until the snapshot or the tail moves, and
-the task rows still come from teamrig's documents while the work marks and task counts wait. Under it, the whole register is re-read and refolded only when a file moved, and the
+the task rows still come from teamrig's documents while the work marks wait. Under it, the whole register is re-read and refolded only when a file moved, and the
 snapshot every draw reads keeps only the tasks a view can show (active, or finished in the last 8 days,
 the days teamrig's own rotation keeps finished tasks in its working set), so drawing grows with the live
 tasks and the last days' finished ones, never with the register's history. Through the engine's test

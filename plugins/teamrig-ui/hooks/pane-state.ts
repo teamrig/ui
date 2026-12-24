@@ -35,7 +35,6 @@ import { AT_LIST } from './nav'
 import { NO_COPIES } from './outside-copies'
 import { DEFAULT_WINDOW } from './overview-window'
 import { NOTHING_EXPANDED, NOTHING_FOLDED } from './rows'
-import { NO_TASK_COUNTS } from './task-counts'
 
 /** The snapshot before the first read of the register. */
 export const EMPTY_SNAPSHOT: Snapshot = {
@@ -54,7 +53,6 @@ export const EMPTY_SNAPSHOT: Snapshot = {
   ownerSource: DEFAULT_REGISTER.ownerSource,
   focus: DEFAULT_PRIORITIES,
   ownerCards: {},
-  taskCounts: NO_TASK_COUNTS,
   plan: null,
   steps: [],
   now: 0,

@@ -2294,7 +2294,7 @@ test("the Teams tab lists the tree of teams the session's team is in; a press on
   await pane.press({ key: await pressOn(pane, 'card:session:acme/api') })
   expect(await drawsLine(pane, /│ Led by {7}web, then lead$/)).toBe(true)
   expect(await drawsLine(pane, /│ Now {10}nothing in progress$/)).toBe(true)
-  expect(await drawsLine(pane, /│ Tasks {8}0 done of 1$/)).toBe(true)
+  expect(await drawsLine(pane, /│ Tasks {8}1 active · 0 done in 8 days$/)).toBe(true)
 })
 
 test("a session's card counts its unread inbox lines, and a press on the count opens that inbox at the first of them", async ($, on) => {
@@ -2423,7 +2423,7 @@ async function olderTreeReadsAsNotRead($: TestEngine, on: On, older: (key: strin
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
   await pane.press({ key: 'team' })
   await pane.press({ key: await pressOn(pane, 'card:session:acme/api') })
-  expect(await drawsLine(pane, /│ Tasks {8}0 done of 1$/)).toBe(true)
+  expect(await drawsLine(pane, /│ Tasks {8}1 active · 0 done in 8 days$/)).toBe(true)
 
   isOlderStored = true
   await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
@@ -2434,7 +2434,7 @@ async function olderTreeReadsAsNotRead($: TestEngine, on: On, older: (key: strin
   expect(await pane.find({ text: /^Reading the team…$/ })).toBeDefined()
   isOlderStored = false
   await pane.redraw(WIDE)
-  expect(await drawsLine(pane, /│ Tasks {8}0 done of 1$/)).toBe(true)
+  expect(await drawsLine(pane, /│ Tasks {8}1 active · 0 done in 8 days$/)).toBe(true)
 }
 
 test('after a hot reload, a team tree an older pane kept without its task counts reads as not read yet, never drawn with a card open', async ($, on) => {
@@ -2450,6 +2450,11 @@ test('after a hot reload, a team tree an older pane kept without its failed fold
 test("after a hot reload, a team tree an older pane kept without its teams' weeks reads as not read yet, never drawn", async ($, on) => {
   // The pane before the team week kept the tree under team-v6, its teams without their week.
   await olderTreeReadsAsNotRead($, on, (key, value) => (key === 'week' ? undefined : key === 'shape' ? 'team-v6' : value))
+})
+
+test('after a hot reload, a team tree an older pane kept with its tasks counted another way reads as not read yet, never drawn', async ($, on) => {
+  // The pane before the card counted active tasks kept the tree under team-v8, its sessions' tasks done of a total.
+  await olderTreeReadsAsNotRead($, on, (key, value) => (key === 'tasks' ? { done: 0, verifying: 0, total: 1, archived: false } : key === 'shape' ? 'team-v8' : value))
 })
 
 test('with Claude Code new enough and git there, it draws no requirement line and runs git --version once', async ($, on) => {

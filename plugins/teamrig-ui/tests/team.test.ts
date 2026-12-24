@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 import { foundRows, sessionKey, teamRows, teamTree, type SessionFacts, type TeamRow, type TeamTreeNode } from '../hooks/team'
-import { HOUR, NOW } from './fixtures'
+import { HOUR, NOW, createLine, statusLine, updateLine } from './fixtures'
 import type { SessionRow } from '../hooks/sessions-document'
-import { ACME, ACME_COUNTS, OTHER, TOOLS, WEEK_RESET, configOf, hire, retire, treeInput, treeOf, weekFile, type TeamFixture } from './team-fixtures'
+import { ACME, OTHER, TOOLS, WEEK_RESET, configOf, hire, retire, tasksOf, treeInput, treeOf, weekFile, type TeamFixture } from './team-fixtures'
 
 /** One line per row: indented by depth, ▾ open, ▸ closed, · nothing under it, then the node. */
 function outline(rows: readonly TeamRow[]): string[] {
@@ -74,7 +74,7 @@ describe('teamTree', () => {
       rehiredFrom: null,
       retire: null,
       now: [{ id: 'T1', title: 'Add the route' }],
-      tasks: { done: 1, verifying: 1, total: 4, archived: false },
+      tasks: { active: 3, verifying: 1, done: 1 },
       unread: 2,
       decisions: { due: [{ id: 'T4', title: 'Pick the database' }], later: [] },
     })
@@ -84,7 +84,7 @@ describe('teamTree', () => {
       leads: 2,
       ledBy: [],
       now: [],
-      tasks: { done: 0, verifying: 0, total: 0, archived: false },
+      tasks: { active: 0, verifying: 0, done: 0 },
       unread: 0,
       decisions: { due: [], later: [] },
     })
@@ -92,7 +92,7 @@ describe('teamTree', () => {
       leads: 2,
       ledBy: ['lead'],
       now: [{ id: 'T3', title: 'Plan the page' }],
-      tasks: { done: 0, verifying: 0, total: 1, archived: false },
+      tasks: { active: 1, verifying: 0, done: 0 },
       decisions: { due: [], later: [{ id: 'T5', title: 'Name the release', until: 'Mon 11-02' }] },
     })
   })
@@ -195,10 +195,27 @@ describe('teamTree', () => {
     expect(outline(teamRows(teamTree({ ...input, read }), NONE))).toEqual(outline(teamRows(treeOf([ACME], 'acme'), NONE)))
   })
 
-  test("a register a compaction rotated marks each session's counts archived, as it misses the tasks finished long ago", () => {
-    const root = treeOf([{ ...ACME, taskCounts: { ...ACME_COUNTS, archived: true } }], 'acme')
-    expect(sessionOf(root, 'acme', 'api').tasks).toEqual({ done: 1, verifying: 1, total: 4, archived: true })
-    expect(sessionOf(root, 'acme', 'ui').tasks).toEqual({ done: 0, verifying: 0, total: 0, archived: true })
+  test("counts each session's own tasks: open, waiting, in progress and verifying ones active; a dropped one nowhere, a reassigned one for its owner now", () => {
+    const at = NOW - 5 * HOUR
+    const tasks = tasksOf(
+      createLine('T1', { owner: 'api', by: 'lead', at }),
+      statusLine('T1', 'api', NOW - 4 * HOUR, 'done'),
+      createLine('T2', { owner: 'api', by: 'lead', at }),
+      statusLine('T2', 'api', NOW - 3 * HOUR, 'verifying'),
+      createLine('T3', { owner: 'api', by: 'lead', at }),
+      statusLine('T3', 'api', NOW - 2 * HOUR, 'in-progress'),
+      createLine('T4', { owner: 'api', by: 'lead', at }),
+      createLine('T5', { owner: 'ui', by: 'lead', at }),
+      statusLine('T5', 'ui', NOW - 4 * HOUR, 'dropped'),
+      createLine('T6', { owner: 'api', by: 'lead', at }),
+      updateLine('T6', 'lead', NOW - 4 * HOUR, { owner: 'web' }),
+      createLine('T7', { owner: 'web', by: 'lead', at }),
+      statusLine('T7', 'web', NOW - 3 * HOUR, 'waiting'),
+    )
+    const root = treeOf([{ ...ACME, tasks }], 'acme')
+    expect(sessionOf(root, 'acme', 'api').tasks).toEqual({ active: 3, verifying: 1, done: 1 })
+    expect(sessionOf(root, 'acme', 'ui').tasks).toEqual({ active: 0, verifying: 0, done: 0 })
+    expect(sessionOf(root, 'acme', 'web').tasks).toEqual({ active: 2, verifying: 0, done: 0 })
   })
 
   test('a parent with no config: the team is the root of its own tree, its parent still named', () => {
