@@ -931,7 +931,7 @@ class FakePublished implements PublishedPort {
   publish(documents: readonly JsonRecord[], inbox: Record<string, string | null> = {}): void {
     for (const document of documents) this.files.set(String(document['document']), document)
     const revisions = new Map(documents.map(document => [String(document['document']), String(document['revision'])]))
-    this.index = { at: NOW, revisions, inbox: new Map(Object.entries(inbox)) }
+    this.index = { at: NOW, revisions, builtAt: new Map(), inbox: new Map(Object.entries(inbox)), inboxBuiltAt: new Map() }
   }
 
   look(): Promise<PublishedIndex | null> {

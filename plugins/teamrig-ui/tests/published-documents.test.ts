@@ -63,6 +63,23 @@ describe('parseIndex', () => {
   })
 })
 
+describe('parseIndex build times', () => {
+  test('keeps when each document and inbox file was built', () => {
+    const at = new Date(NOW - 5_000).toISOString()
+    const read = parseIndex(index(NOW, { documents: [{ document: 'tasks', revision: 'r', at }], inbox: [{ session: 'po', revision: 'r', at }] }), NOW)
+    expect([...(read?.builtAt ?? [])]).toEqual([['tasks', NOW - 5_000]])
+    expect([...(read?.inboxBuiltAt ?? [])]).toEqual([['po', NOW - 5_000]])
+  })
+
+  test('an entry with no time, a null one or none that reads has no build time and keeps its revision', () => {
+    const read = parseIndex(index(NOW, { documents: [{ document: 'tasks', revision: 'r', at: 'soon' }], inbox: [{ session: 'po', revision: 'r', at: null }] }), NOW)
+    expect(read?.builtAt.size).toBe(0)
+    expect(read?.inboxBuiltAt.size).toBe(0)
+    expect(read?.revisions.get('tasks')).toBe('r')
+    expect(read?.inbox.get('po')).toBe('r')
+  })
+})
+
 describe('parsePublished', () => {
   test('reads the document the file is named for', () => {
     const read = parsePublished(JSON.stringify(TASKS), 'tasks')
