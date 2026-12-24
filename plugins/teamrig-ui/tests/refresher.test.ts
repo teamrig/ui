@@ -266,6 +266,24 @@ describe('Refresher', () => {
     expect(tasks.reads).toBe(1)
   })
 
+  test('an index move of a document only files bring reads the view, and no stream is asked for it (T7917)', async () => {
+    const view = viewOf('tasks')
+    const { feed, follows, stream } = scriptedFeed()
+    const clock = fakeClock()
+    const refresher = new Refresher({ feed, every: clock.every }, [{ ...view.subject, fileDocuments: ['steps'] }])
+    refresher.start()
+    await settle()
+    expect(follows.map(followed => followed.documents)).toEqual([['tasks']])
+    stream().onFrame(hello(['tasks', null]))
+    await clock.advance(GAP_MS)
+    const before = view.reads
+    refresher.moved([{ document: 'steps', revision: 's2' }])
+    await clock.advance(FILE_GAP_MS)
+    expect(view.reads).toBe(before + 1)
+    expect(view.asks.at(-1)).toEqual({ marked: ['steps'], isFollowed: true })
+    refresher.stop()
+  })
+
   test('a mark with the revision held reads nothing; one with no revision reads', async () => {
     const { tasks, feed } = await live()
     feed.stream().onFrame(changed(['tasks', 'r7']))

@@ -2,9 +2,12 @@
 // whatever view shows and keeps the tick, that it tells the revisions its source holds, and that the stream is
 // followed again once the source asks as another session or conversation than the follower does (T4760).
 import { describe, expect, test } from 'claude-code/testing'
+import type { DocumentMark } from '../hooks/change-feed'
+import type { IndexMoves } from '../hooks/index-watch'
+import type { PublishedIndex } from '../hooks/published-documents'
 import type { ReadAsker } from '../hooks/read-port'
 import type { RefreshAsk } from '../hooks/refresher'
-import { FollowedAsker, NO_ASKER, REGISTER_DOCUMENTS, refollowIfMoved, registerSubject, type HeldDocuments } from '../hooks/register-subject'
+import { FollowedAsker, indexMarks, NO_ASKER, REGISTER_DOCUMENTS, refollowIfMoved, registerSubject, registerWatch, type HeldDocuments } from '../hooks/register-subject'
 import type { StreamMarks } from '../hooks/source'
 
 /** A source holding `revisions` and asking as `asker`, both set by a test. */
@@ -48,6 +51,7 @@ describe('registerSubject', () => {
     const { subject } = rig()
     expect(subject.documents).toEqual(REGISTER_DOCUMENTS)
     expect(REGISTER_DOCUMENTS).toEqual(['tasks', 'sessions', 'config', 'inbox', 'plan'])
+    expect(subject.fileDocuments).toEqual(['steps'])
     expect(subject.polls).toBe(true)
     expect(await subject.isShown()).toBe(true)
   })
@@ -109,5 +113,77 @@ describe('refollowIfMoved', () => {
     documents.asker = { session: 'api', conversation: 'c-1' }
     check()
     expect(refollows).toBe(1)
+  })
+})
+
+const INDEX: PublishedIndex = {
+  at: 1_000,
+  revisions: new Map([['tasks', 't2'], ['steps', 's2']]),
+  builtAt: new Map(),
+  inbox: new Map([['api', 'i2'], ['lead', null]]),
+  inboxBuiltAt: new Map(),
+}
+
+function movesOf(change: Partial<IndexMoves>): IndexMoves {
+  return { index: INDEX, documents: [], inboxes: [], ...change }
+}
+
+describe('indexMarks (T7917)', () => {
+  test('marks each moved document at its revision in the index, null for one that went', () => {
+    expect(indexMarks(movesOf({ documents: ['tasks', 'plan'] }), null)).toEqual([
+      { document: 'tasks', revision: 't2' },
+      { document: 'plan', revision: null },
+    ])
+  })
+
+  test("marks the inbox only when the asking session's own moved", () => {
+    const moves = movesOf({ inboxes: ['api', 'lead'] })
+    expect(indexMarks(moves, 'api')).toEqual([{ document: 'inbox', revision: 'i2' }])
+    expect(indexMarks(moves, 'lead')).toEqual([{ document: 'inbox', revision: null }])
+    expect(indexMarks(moves, 'web')).toEqual([])
+    expect(indexMarks(moves, null)).toEqual([])
+  })
+
+  test('an index that is gone marks nothing', () => {
+    expect(indexMarks(movesOf({ index: null, documents: ['tasks'], inboxes: ['api'] }), 'api')).toEqual([])
+  })
+})
+
+describe('registerWatch (T7917)', () => {
+  test('tells the marks of a move for the session the source asks as then, and nothing for a move of others alone', async () => {
+    const documents = new FakeDocuments()
+    documents.asker = { session: 'api', conversation: 'c-1' }
+    const told: (readonly DocumentMark[])[] = []
+    let index = INDEX
+    let mtimeMs = 1
+    let look = (): void => undefined
+    const settle = async (): Promise<void> => {
+      for (let turn = 0; turn < 20; turn += 1) await Promise.resolve()
+    }
+    const watch = registerWatch({
+      reader: { stamp: () => Promise.resolve({ mtimeMs, size: 1 }), look: () => Promise.resolve(index) },
+      now: () => Promise.resolve(1_000),
+      every: (_ms, fn) => {
+        look = fn
+        return { cancel: () => undefined }
+      },
+      documents,
+      moved: marks => void told.push(marks),
+    })
+    watch.start()
+    await settle()
+    expect(told).toEqual([[{ document: 'tasks', revision: 't2' }, { document: 'steps', revision: 's2' }, { document: 'inbox', revision: 'i2' }]])
+    index = { ...INDEX, inbox: new Map([['api', 'i2'], ['lead', 'l1']]) }
+    mtimeMs = 2
+    look()
+    await settle()
+    expect(told).toHaveLength(1)
+    documents.asker = { session: 'lead', conversation: 'c-1' }
+    index = { ...INDEX, inbox: new Map([['api', 'i2'], ['lead', 'l2']]) }
+    mtimeMs = 3
+    look()
+    await settle()
+    expect(told[1]).toEqual([{ document: 'inbox', revision: 'l2' }])
+    watch.stop()
   })
 })

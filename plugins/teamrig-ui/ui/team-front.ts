@@ -15,6 +15,7 @@ import { TaskDetails, type RefPlaces } from '../hooks/details'
 import { DocumentSource } from '../hooks/document-source'
 import { HELD_DAYS } from '../hooks/done'
 import { messageOf } from '../hooks/errors'
+import type { IndexWatch } from '../hooks/index-watch'
 import { LiveRegister, POLL_MS, type LivePorts, type Timer } from '../hooks/live'
 import type { PaneStore } from '../hooks/pane-store'
 import { findPlaces, kitHomeOf, TEAMRIG_ENV, type Places, type PlacesEnv } from '../hooks/places'
@@ -22,7 +23,7 @@ import type { ReadsFile } from '../hooks/presses'
 import { PublishedReader } from '../hooks/published-documents'
 import { RefFileReader } from '../hooks/ref-file'
 import { Refresher } from '../hooks/refresher'
-import { FollowedAsker, registerSubject, type HeldDocuments } from '../hooks/register-subject'
+import { FollowedAsker, registerSubject, registerWatch, type HeldDocuments } from '../hooks/register-subject'
 import { registerPaths, TaskRegisterSource, type Files } from '../hooks/source'
 import { spawnFeed } from '../hooks/spawn-feed'
 import type { SpawnStream } from '../hooks/spawn-stream'
@@ -152,6 +153,7 @@ export class TeamFront {
   readonly #deps: TeamFrontDeps
   #live: LiveRegister | null = null
   #refresher: Refresher | null = null
+  #indexWatch: IndexWatch | null = null
   #front: ((focus: Focus) => Front) | null = null
   #isStopped = false
   /** The team bound, null when none is found; what a record is compared with. */
@@ -190,6 +192,7 @@ export class TeamFront {
   stop(): void {
     this.#isStopped = true
     this.#refresher?.stop()
+    this.#indexWatch?.stop()
     this.#live?.stop()
     this.#followTimer?.cancel()
     this.#followTimer = null
@@ -208,6 +211,7 @@ export class TeamFront {
         if (this.#deps.args.team !== null) return
         // The old team's refresher and register both stop, or its tick would go on reading the team left.
         this.#refresher?.stop()
+        this.#indexWatch?.stop()
         this.#live?.stop()
         await this.#bind(record.team, record)
       } else if (record.session !== this.#pinned) {
@@ -279,6 +283,11 @@ export class TeamFront {
     this.#refresher = refresher
     live.startTick(deps.every)
     refresher.start()
+    this.#indexWatch =
+      published === null
+        ? null
+        : registerWatch({ reader: published, now: () => Promise.resolve(deps.now()), every: deps.every, documents: held, moved: marks => refresher.moved(marks) })
+    this.#indexWatch?.start()
   }
 
   async #showProblem(problem: string): Promise<void> {
