@@ -1,9 +1,10 @@
 // The Meetings view's source (hooks/meetings.ts): `teamrig meeting list --all --json` read with type guards, the rows it
 // cannot read counted; written only when it changed and read only while the view shows; a card's ask press opens its
 // second line and Back closes it; a run press closes it and runs `meeting start|end|drop|move|postpone`, one at a time,
-// tells what it answered and reads the list again; each run passes the caller's --session (T2778).
+// tells what it answered and reads the list again; its meeting is drawn at the press, settled by a list read begun after
+// the run passed and taken back when it did not (T7888); each run passes the caller's --session (T2778).
 import { describe, expect, test } from 'claude-code/testing'
-import type { MeetingAnswer, MeetingAsked, MeetingsView } from '../types'
+import type { Meeting, MeetingAnswer, MeetingAsked, MeetingsView } from '../types'
 import { RUN_GRACE_MS, bounded } from '../hooks/bounded-run'
 import { TimeZone } from '../hooks/core/read/index'
 import { TICK_MS } from '../hooks/live'
@@ -11,12 +12,14 @@ import {
   LIST_TIMEOUT_MS,
   LiveMeetings,
   RUN_TIMEOUT_MS,
+  expectedMeeting,
   listView,
   meetingWords,
   movedAt,
   parseMeeting,
   readMeetingList,
   runOutcome,
+  timedRun,
   type MeetingsPorts,
 } from '../hooks/meetings'
 import { cliArgv, fixedCli, type CliRun, type TeamrigCli } from '../hooks/teamrig-cli'
@@ -36,7 +39,7 @@ const PRINTED = {
   status: 'scheduled',
   missed: false,
 }
-const MEETING = { ...PRINTED, at: Date.parse(PRINTED.at) }
+const MEETING: Meeting = { ...PRINTED, at: Date.parse(PRINTED.at), status: 'scheduled' }
 
 function ok(stdout: string): CliRun {
   return { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false }
@@ -149,12 +152,25 @@ describe('movedAt', () => {
 
 describe('meetingWords', () => {
   test("each verb's words: start and end the id alone, drop its reason as the note, move and postpone their time as ISO", () => {
-    expect(meetingWords('M3', { verb: 'start' }, UTC_CLOCK)).toEqual(['meeting', 'start', 'M3'])
-    expect(meetingWords('M1', { verb: 'end' }, UTC_CLOCK)).toEqual(['meeting', 'end', 'M1'])
-    expect(meetingWords('M3', { verb: 'drop', why: 'Covered elsewhere' }, UTC_CLOCK)).toEqual(['meeting', 'drop', 'M3', '--note', 'Covered elsewhere'])
-    expect(meetingWords('M3', { verb: 'move', to: { kind: 'in-1h' } }, UTC_CLOCK)).toEqual(['meeting', 'move', 'M3', '--at', '2026-10-13T15:00:00.000Z'])
+    expect(meetingWords('M3', { verb: 'start' })).toEqual(['meeting', 'start', 'M3'])
+    expect(meetingWords('M1', { verb: 'end' })).toEqual(['meeting', 'end', 'M1'])
+    expect(meetingWords('M3', { verb: 'drop', why: 'Covered elsewhere' })).toEqual(['meeting', 'drop', 'M3', '--note', 'Covered elsewhere'])
+    expect(meetingWords('M3', timedRun({ verb: 'move', to: { kind: 'in-1h' } }, UTC_CLOCK))).toEqual(['meeting', 'move', 'M3', '--at', '2026-10-13T15:00:00.000Z'])
     const tomorrow = { kind: 'tomorrow', from: Date.UTC(2026, 9, 13, 13, 0) } as const
-    expect(meetingWords('M1', { verb: 'postpone', to: tomorrow }, UTC_CLOCK)).toEqual(['meeting', 'postpone', 'M1', '--at', '2026-10-14T13:00:00.000Z'])
+    expect(meetingWords('M1', timedRun({ verb: 'postpone', to: tomorrow }, UTC_CLOCK))).toEqual(['meeting', 'postpone', 'M1', '--at', '2026-10-14T13:00:00.000Z'])
+  })
+})
+
+describe('expectedMeeting', () => {
+  test('each verb leaves the meeting as teamrig will: its status, not missed; a move or postpone scheduled at the time sent', () => {
+    const missed = { ...MEETING, missed: true }
+    expect(expectedMeeting(missed, { verb: 'start' }, TimeZone.UTC)).toEqual({ ...MEETING, status: 'started' })
+    expect(expectedMeeting(MEETING, { verb: 'end' }, TimeZone.UTC)).toEqual({ ...MEETING, status: 'done' })
+    expect(expectedMeeting(MEETING, { verb: 'drop', why: 'Not needed' }, TimeZone.UTC)).toEqual({ ...MEETING, status: 'dropped' })
+    const at = Date.UTC(2026, 9, 14, 9, 30)
+    const moved = { ...MEETING, at, atText: 'Wed 10-14 09:30 UTC' }
+    expect(expectedMeeting(missed, { verb: 'move', at }, TimeZone.UTC)).toEqual(moved)
+    expect(expectedMeeting({ ...MEETING, status: 'started' }, { verb: 'postpone', at }, TimeZone.UTC)).toEqual(moved)
   })
 })
 
@@ -306,5 +322,169 @@ describe('LiveMeetings', () => {
     expect(ports.views).toEqual([{ kind: 'failed', reason: `teamrig meeting list did not finish: no answer in ${limitS} s` }])
     await live.refresh()
     expect(ports.views[1]).toEqual({ kind: 'list', meetings: [MEETING], unreadable: 0 })
+  })
+})
+
+/** A promise settled by hand. */
+function gateOf<T>(): { promise: Promise<T>; open: (value: T) => void } {
+  let open = (_value: T): void => undefined
+  const promise = new Promise<T>(resolve => {
+    open = resolve
+  })
+  return { promise, open }
+}
+
+/** A list of M3 as teamrig prints it with `changes`. */
+const listOf = (changes: Partial<typeof PRINTED> = {}): CliRun => ok(JSON.stringify({ meetings: [{ ...PRINTED, ...changes }] }))
+/** Enough turns of the microtask queue for a press or a read to reach its next run. */
+const settled = async (): Promise<void> => {
+  for (let i = 0; i < 50; i += 1) await Promise.resolve()
+}
+
+/** Ports whose runs each wait on a gate, in the order asked: a spec answers them one by one. */
+function gatedPorts(): { ports: MeetingsPorts & Recorded; answer: (index: number, run: CliRun | Error) => Promise<void> } {
+  const ports = portsOf([])
+  const gates: ReturnType<typeof gateOf<CliRun | Error>>[] = []
+  const gated = {
+    ...ports,
+    run: async (args: readonly string[], timeoutMs: number): Promise<CliRun> => {
+      ports.runs.push({ args, timeoutMs })
+      const gate = gateOf<CliRun | Error>()
+      gates.push(gate)
+      const answer = await gate.promise
+      if (answer instanceof Error) throw answer
+      return answer
+    },
+  }
+  const answer = async (index: number, run: CliRun | Error): Promise<void> => {
+    const gate = gates[index]
+    if (gate === undefined) throw new Error(`run ${index} was not asked`)
+    gate.open(run)
+    await settled()
+  }
+  return { ports: gated, answer }
+}
+
+/** A view of M3 alone, with `changes`; `saving` while its press is held. */
+const viewOf = (changes: Partial<Meeting> = {}, isSaving = false) => ({
+  kind: 'list',
+  meetings: [{ ...MEETING, ...changes }],
+  unreadable: 0,
+  ...(isSaving ? { saving: 'M3' } : {}),
+})
+
+describe('LiveMeetings draws a press at once (T7888)', () => {
+  /** A LiveMeetings that read the list once (run 0), so the next run is number 1. */
+  async function readOnce(status = 'scheduled') {
+    const { ports, answer } = gatedPorts()
+    const live = new LiveMeetings(fixedCli(CLI), ports)
+    void live.refresh()
+    await settled()
+    await answer(0, listOf({ status }))
+    return { ports, answer, live }
+  }
+
+  test('each verb is drawn before its run ends, marked saving', async () => {
+    const at = NOW + 60 * 60 * 1000
+    const moved: Partial<Meeting> = { status: 'scheduled', at, atText: 'Tue 10-13 15:00 UTC' }
+    const cases = [
+      ['scheduled', { verb: 'start' }, { status: 'started' }],
+      ['scheduled', { verb: 'drop', why: 'Not needed' }, { status: 'dropped' }],
+      ['scheduled', { verb: 'move', to: { kind: 'in-1h' } }, moved],
+      ['started', { verb: 'end' }, { status: 'done' }],
+      ['started', { verb: 'postpone', to: { kind: 'in-1h' } }, moved],
+    ] as const
+    for (const [status, run, drawn] of cases) {
+      const { ports, live } = await readOnce(status)
+      void live.press({ kind: 'run', id: 'M3', run })
+      await settled()
+      expect(ports.views.at(-1)).toEqual(viewOf(drawn, true))
+      expect(ports.told.map(answer => answer.outcome)).toEqual(['running'])
+    }
+  })
+
+  test('the time drawn is the time sent, though the clock moves on during the run', async () => {
+    const { ports, live } = await readOnce()
+    let now = NOW
+    ports.clock = async () => ({ now: (now += 5 * 60 * 1000), zone: TimeZone.UTC })
+    void live.run('M3', { verb: 'move', to: { kind: 'in-1h' } })
+    await settled()
+    const view = ports.views.at(-1)
+    const drawn = view?.kind === 'list' ? view.meetings[0]?.at : undefined
+    const args = ports.runs[1]?.args ?? []
+    expect(args[args.indexOf('--at') + 1]).toBe(new Date(drawn ?? 0).toISOString())
+  })
+
+  test('a moved meeting is drawn in its new place by time', async () => {
+    const { ports, answer } = gatedPorts()
+    const live = new LiveMeetings(fixedCli(CLI), ports)
+    void live.refresh()
+    await settled()
+    const early = { ...PRINTED, id: 'M2', at: '2026-10-13T14:30:00.000Z' }
+    await answer(0, ok(JSON.stringify({ meetings: [early, PRINTED] })))
+    void live.run('M2', { verb: 'move', to: { kind: 'tomorrow', from: Date.parse(early.at) } })
+    await settled()
+    const view = ports.views.at(-1)
+    expect(view?.kind === 'list' ? view.meetings.map(meeting => meeting.id) : []).toEqual(['M3', 'M2'])
+  })
+
+  test('a refusal and a timeout each draw the last list back before the reason is told', async () => {
+    for (const failure of [{ ...ok(''), exitCode: 2, stderr: 'REFUSED M3 is on' }, new Error('timed out')]) {
+      const { ports, answer, live } = await readOnce('started')
+      let drawnAtRefusal: MeetingsView | undefined
+      const tell = ports.tell
+      ports.tell = async told => {
+        if (told.outcome === 'refused') drawnAtRefusal = ports.views.at(-1)
+        await tell(told)
+      }
+      void live.run('M3', { verb: 'end' })
+      await settled()
+      await answer(1, failure)
+      expect(drawnAtRefusal).toEqual(viewOf({ status: 'started' }))
+      expect(ports.told.at(-1)?.outcome).toBe('refused')
+      // A run that timed out may still have worked: the list is read again.
+      await answer(2, listOf({ status: 'done' }))
+      expect(ports.views.at(-1)).toEqual(viewOf({ status: 'done' }))
+    }
+  })
+
+  test('a poll during the run does not draw the old state, and the list read after it settles the change', async () => {
+    const { ports, answer, live } = await readOnce('started')
+    void live.run('M3', { verb: 'end' })
+    await settled()
+    void live.poll()
+    await settled()
+    await answer(2, listOf({ status: 'started' }))
+    expect(ports.views.at(-1)).toEqual(viewOf({ status: 'done' }, true))
+    await answer(1, ok('ENDED M3\n'))
+    expect(ports.views.at(-1)).toEqual(viewOf({ status: 'done' }, true))
+    await answer(3, listOf({ status: 'done', tasks: [] }))
+    expect(ports.views.at(-1)).toEqual(viewOf({ status: 'done', tasks: [] }))
+  })
+
+  test('a list read begun before the run ended settles nothing: it is read again', async () => {
+    const { ports, answer, live } = await readOnce('started')
+    void live.run('M3', { verb: 'end' })
+    await settled()
+    void live.poll()
+    await settled()
+    await answer(1, ok('ENDED M3\n'))
+    await answer(2, listOf({ status: 'started' }))
+    expect(ports.views.at(-1)).toEqual(viewOf({ status: 'done' }, true))
+    await answer(3, listOf({ status: 'done' }))
+    expect(ports.views.at(-1)).toEqual(viewOf({ status: 'done' }))
+  })
+
+  test('a list read that fails after the run passed keeps the change until the next good one', async () => {
+    const { ports, answer, live } = await readOnce('started')
+    void live.run('M3', { verb: 'end' })
+    await settled()
+    await answer(1, ok('ENDED M3\n'))
+    await answer(2, new Error('timed out'))
+    expect(ports.views.at(-1)).toEqual(viewOf({ status: 'done' }, true))
+    void live.poll()
+    await settled()
+    await answer(3, listOf({ status: 'done' }))
+    expect(ports.views.at(-1)).toEqual(viewOf({ status: 'done' }))
   })
 })
