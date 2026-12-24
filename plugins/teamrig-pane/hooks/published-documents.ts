@@ -29,6 +29,8 @@ export const PUBLISHER_STALE_MS = 75_000
 export type PublishedIndex = {
   /** When it last wrote the index, in ms since the epoch. */
   readonly at: number
+  /** The process id of the publisher that wrote it; null for an index that names none. */
+  readonly pid: number | null
   /** The revision of each document it publishes, by document name. */
   readonly revisions: ReadonlyMap<string, string>
   /** When each document's file was built, in ms, by document name; none for an entry that gives no time. */
@@ -44,6 +46,12 @@ export type PublishedRead = { readonly kind: 'document'; readonly document: Read
 
 function unreadable(reason: string): PublishedRead {
   return { kind: 'unreadable', reason: shownText(reason) }
+}
+
+/** The process id an index's `publisher` names; null when it names none. */
+function pidOf(value: unknown): number | null {
+  const pid = isRecord(value) ? value['pid'] : undefined
+  return typeof pid === 'number' ? pid : null
 }
 
 /** The revisions an index's `documents` list names; an entry with no name or no revision is passed over. */
@@ -95,9 +103,10 @@ export function parseIndex(value: unknown, now: number): PublishedIndex | null {
   const stamp = value['at']
   const at = typeof stamp === 'string' ? Date.parse(stamp) : Number.NaN
   if (Number.isNaN(at) || Math.abs(now - at) >= PUBLISHER_STALE_MS) return null
-  const { documents, inbox } = value
+  const { documents, inbox, publisher } = value
   return {
     at,
+    pid: pidOf(publisher),
     revisions: revisionsOf(documents),
     builtAt: builtAtOf(documents, 'document'),
     inbox: inboxOf(inbox),
