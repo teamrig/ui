@@ -865,7 +865,8 @@ export type MeetingStatus = 'scheduled' | 'started' | 'done' | 'dropped'
  * A meeting the Meetings view lists (hooks/meetings.ts), as `teamrig meeting list --all --json` prints it: its id (`M<n>`),
  * when it starts (epoch ms) and that time on the team's clock, its length in minutes, the session met (whose tab a
  * start brings to the front, or opens), the others joining, the tasks it settles, what it is about, its brief's path
- * (null for none), its status, and whether it is missed: scheduled, its slot over with no start.
+ * (null for none), its status, whether it is missed: scheduled, its slot over with no start; and when it was started and
+ * ended (epoch ms), null until then, both null again once it is postponed, and for a teamrig that prints neither.
  */
 export type Meeting = {
   readonly id: string
@@ -881,6 +882,8 @@ export type Meeting = {
   readonly isBriefCut?: true
   readonly status: MeetingStatus
   readonly missed: boolean
+  readonly startedAt: number | null
+  readonly endedAt: number | null
 }
 
 /**

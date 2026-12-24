@@ -2,7 +2,8 @@
 // run press answered, each meeting a row marked by where it stands with a dim about line under it, a press on the
 // row opening its card (about, with, tasks, brief and its presses: a scheduled one's Start, Move and Drop, a started
 // one's End and Postpone, each but Start asking a second line first), and the notes for a list it cannot show. A done
-// or dropped meeting shows on the team's day only (T2455).
+// or dropped meeting shows on the team's day it ended only (T2455), under a heading after the open ones, with when it was
+// held (T7917).
 import { describe, expect, test } from 'claude-code/testing'
 import type { Meeting, MeetingAsked, MeetingsView } from '../types'
 import { TimeZone } from '../hooks/core/read/index'
@@ -20,7 +21,7 @@ const textOf = (row: Row): string => row.spans.map(span => span.text).join('')
 const TASKS = tasksOf(createLine('T7', { owner: 'api', by: 'lead', at: NOW - HOUR, title: 'Ship the meetings view' }))
 
 function meeting(id: string, at: number, atText: string, extra: Partial<Meeting> = {}): Meeting {
-  return { id, at, atText, minutes: 30, session: 'api', with: ['lead'], tasks: [], about: `About ${id}`, brief: null, status: 'scheduled', missed: false, ...extra }
+  return { id, at, atText, minutes: 30, session: 'api', with: ['lead'], tasks: [], about: `About ${id}`, brief: null, status: 'scheduled', missed: false, startedAt: null, endedAt: null, ...extra }
 }
 
 const STARTED = meeting('M1', NOW - HOUR, 'Tue 10-13 13:00', { status: 'started', tasks: ['T7'] })
@@ -230,14 +231,15 @@ describe('meetingsBlocks', () => {
     ])
   })
 
-  test("the day's whole schedule: today's done and dropped meetings by time among those to come, dim, an earlier day's left out", () => {
+  test("the day's whole schedule: the open meetings by time, then today's done and dropped ones under their heading, dim, an earlier day's left out", () => {
     const blocks = meetingsBlocks(DAY, shownOf(), TASKS, CLOCK)
     expect(words(blocks)).toEqual([
       ['meetings:header', ['4 meetings']],
-      ['meeting:M5', ['● M5  Tue 10-13 09:00 · 30 min · api with lead, po, ui · done', '      About M5 · T7']],
-      ['meeting:M6', ['× M6  Tue 10-13 12:00 · 10 min · api with lead · dropped', '      About M6']],
       ['meeting:M1', ['◐ M1  Tue 10-13 13:00 · 30 min · api with lead · started', '      About M1 · T7']],
       ['meeting:M3', ['› M3  Tue 10-13 15:00 · 30 min · api with lead, po · next', '      Review the pane and its keys · T7, T99']],
+      ['meetings:ended', ['── Ended (2)']],
+      ['meeting:M5', ['● M5  Tue 10-13 09:00 · 30 min · api with lead, po, ui · done', '      About M5 · T7']],
+      ['meeting:M6', ['× M6  Tue 10-13 12:00 · 10 min · api with lead · dropped', '      About M6']],
     ])
     const head = blockOf(blocks, 'meeting:M5').rows[0]
     expect([head?.spans[0], head?.spans.at(-1)]).toEqual([{ text: MEETING_MARK.done, dim: true }, { text: 'done', dim: true }])
@@ -246,7 +248,7 @@ describe('meetingsBlocks', () => {
 
   test("the day is the team's: on a UTC+9 clock yesterday's 23:00 UTC meeting was held this morning", () => {
     const tokyo = meetingsBlocks(DAY, shownOf(), TASKS, { now: NOW, zone: zoneNamed('Asia/Tokyo') })
-    expect(words(tokyo).map(([key]) => key)).toEqual(['meetings:header', 'meeting:M7', 'meeting:M5', 'meeting:M6', 'meeting:M1', 'meeting:M3'])
+    expect(words(tokyo).map(([key]) => key)).toEqual(['meetings:header', 'meeting:M1', 'meeting:M3', 'meetings:ended', 'meeting:M7', 'meeting:M5', 'meeting:M6'])
   })
 
   test("a done or dropped meeting's card has no presses and opens no ask; a day with only an earlier day's meetings says how to book one", () => {
@@ -260,6 +262,19 @@ describe('meetingsBlocks', () => {
     expect(words(meetingsBlocks({ kind: 'list', meetings: [YESTERDAY], unreadable: 0 }, shownOf(), TASKS, CLOCK))).toEqual([
       ['meetings:header', ['0 meetings']],
       ['meetings:note', [NO_MEETINGS]],
+    ])
+  })
+
+  test('an ended meeting says when it was held, both days named past midnight, and shows on the day it ended', () => {
+    const held = { ...HELD, startedAt: NOW - 5 * HOUR, endedAt: NOW - 4 * HOUR }
+    const overnight = { ...YESTERDAY, startedAt: NOW - 15 * HOUR, endedAt: NOW - 13 * HOUR }
+    const endedYesterday = { ...HELD, id: 'M8', startedAt: NOW - 17 * HOUR, endedAt: NOW - 16 * HOUR }
+    const blocks = meetingsBlocks({ kind: 'list', meetings: [overnight, held, endedYesterday], unreadable: 0 }, shownOf(), TASKS, CLOCK)
+    expect(words(blocks).map(([, rows]) => rows[0])).toEqual([
+      '2 meetings',
+      '── Ended (2)',
+      '● M7  Mon 10-12 23:00 · 30 min · api with lead · done · held Mon 10-12 23:00 UTC to Tue 10-13 01:00 UTC',
+      '● M5  Tue 10-13 09:00 · 30 min · api with lead, po, ui · done · held 09:00-10:00 UTC',
     ])
   })
 
