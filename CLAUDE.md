@@ -22,8 +22,8 @@ project skills in `.claude/skills/` hold the steps of each repeated job.
 - **Docs in the same pull request**: `dev-update-docs` says which page each kind of change touches.
 - **No private data**: no home paths, e-mail addresses, host names or secrets in code, tests, docs or commit
   messages; the scrub refuses them.
-- **Gates**: `npm run check` and `npm run pane-test` before you push; the pre-push hook runs the local gate. Never
-  `--no-verify`.
+- **Gates**: `npm run check` before you push; the pre-push hook runs the light checks. Required CI is the gate for the
+  plugin tests, so a local `npm run pane-test` is optional. Never `--no-verify`.
 
 ## Project skills
 
