@@ -165,7 +165,7 @@ function grouped(key: string, groups: readonly (readonly HeadItem[])[], columns:
 }
 
 /**
- * The switch: a button a view (z, t, d, g, u, e, j, r, x), the one shown `primary`. Changes says what changed, Inbox counts
+ * The switch: a button a view (z, t, d, g, u, e, j, r, x, 9), the one shown `primary`. Changes says what changed, Inbox counts
  * the unread lines and Teams the cards waiting on the owner now, each the word alone at none. Minimized, a dim mark
  * after the buttons says how to open the pane in full, a group of its own.
  */
@@ -184,6 +184,7 @@ function switchOf(screen: Screen, columns: number): HeadPiece {
     framed('meetings', 'Meetings', 'j', current === 'meetings', { kind: 'view', view: 'meetings' }),
     framed('stats', STATS_LABEL, 'r', current === 'stats', { kind: 'view', view: 'stats' }),
     framed('replies', 'Replies', 'x', current === 'replies', { kind: 'view', view: 'replies' }),
+    framed('queue', 'Queue', '9', current === 'queue', { kind: 'view', view: 'queue' }),
   ]
   const mark: HeadWords = { kind: 'words', key: 'hint', text: MINIMIZED_HINT, tone: 'dim', cut: true }
   return grouped('switch', screen.isMinimized ? [views, [mark]] : [views], columns, 1)
@@ -216,8 +217,8 @@ function modesOf(screen: Screen, { inline, columns }: HeadLook): HeadPiece {
 type Search = { readonly placeholder: string; readonly matches: number; readonly submits: FindSubmit | null }
 
 /**
- * The search of the view shown; null where no Find row is drawn: the Meetings view, the Overview, Stats and Replies
- * tabs (a few rows, nothing to search) and a conversation's page (the field is its list's).
+ * The search of the view shown; null where no Find row is drawn: the Meetings and Queue views, the Overview, Stats and
+ * Replies tabs (a few rows, nothing to search) and a conversation's page (the field is its list's).
  */
 function searchOf(screen: Screen): Search | null {
   switch (screen.current) {
@@ -235,6 +236,7 @@ function searchOf(screen: Screen): Search | null {
     case 'meetings':
     case 'stats':
     case 'replies':
+    case 'queue':
       return null
   }
 }

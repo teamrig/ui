@@ -133,6 +133,8 @@ import { OwnerActs } from './owner-acts'
 import { NoteHold } from './note-hold'
 import { LiveOverview } from './overview-source'
 import { SessionActs } from './session-acts'
+import { LiveQueue } from './queue'
+import { lastOpened } from './queue-rows'
 import { LiveReplies, scopeOf } from './replies-source'
 import { LiveStats } from './stats-source'
 import { CliHolder, findTeamrigCli, type CliFiles } from './teamrig-cli'
@@ -261,6 +263,11 @@ const REPLIES_SHAPE = 'replies-v1'
 const replies = atom({ plugin: 'teamrig-pane', key: 'replies' } as const, INITIAL_STATE.replies, { shape: REPLIES_SHAPE })
 /** The Replies tab's scope as a press on its scope row picked it: none until then, which reads the role's default (scopeOf). */
 const repliesScope = atom({ plugin: 'teamrig-pane', key: 'repliesScope' } as const, INITIAL_STATE.repliesScope)
+/** The Queue view's steps (queue.ts), kept under a shape tag too (see SNAPSHOT_SHAPE): bump it when QueueView or a Queue type changes shape. */
+const QUEUE_SHAPE = 'queue-v1'
+const queue = atom({ plugin: 'teamrig-pane', key: 'queue' } as const, INITIAL_STATE.queue, { shape: QUEUE_SHAPE })
+/** The Queue view's steps whose cards are open, and its line's `n more` (queue-rows.ts), by key: a press on a row flips one. */
+const queueOpen = atom({ plugin: 'teamrig-pane', key: 'queueOpen' } as const, INITIAL_STATE.queueOpen)
 /** The Overview tab's decisions (overview-source.ts), kept under a shape tag too (see SNAPSHOT_SHAPE): bump it when OverviewView or CallRow changes shape. */
 const OVERVIEW_SHAPE = 'overview-v1'
 const overview = atom({ plugin: 'teamrig-pane', key: 'overview' } as const, INITIAL_STATE.overview, { shape: OVERVIEW_SHAPE })
@@ -328,6 +335,8 @@ function atomStore($: Context): PaneStore {
     overview: { read: () => read($, overview), update: change => update($, overview, change) },
     overviewWindow: { read: () => read($, overviewWindow), update: change => update($, overviewWindow, change) },
     overviewToggled: { read: () => read($, overviewToggled), update: change => update($, overviewToggled, change) },
+    queue: { read: () => read($, queue), update: change => update($, queue, change) },
+    queueOpen: { read: () => read($, queueOpen), update: change => update($, queueOpen, change) },
     doneToggled: { read: () => read($, doneToggled), update: change => update($, doneToggled, change) },
   }
   return {
@@ -588,6 +597,8 @@ export const register: Register = on => {
   let replying: LiveReplies | null = null
   /** Reads the owner's decisions and the leaders' calls again while the Overview tab shows; set when the session starts, null with no team. */
   let overviewing: LiveOverview | null = null
+  /** Reads the host's queue again while the Queue view shows; set when the session starts, whatever register it draws: the queue is the host's. */
+  let queueing: LiveQueue | null = null
   /** Runs the teamrig CLI on a Teams tab session row's press ([Meet], [Wake]); set when the session starts, null with no team. */
   let pressing: SessionActs | null = null
   /** Runs the owner's Note and Next on a task's card; set when the session starts, null with no team. */
@@ -609,7 +620,7 @@ export const register: Register = on => {
   /** A reference file as its page reads it (ref-file.ts). With no reader yet it says there was no folder to look in. */
   const readFile: ReadsFile = file => (refFiles === null ? Promise.resolve({ kind: 'missing', tried: [] }) : refFiles.read(file))
   /** The readers a view switch refreshes, as the session's start last set them: read at the press. */
-  const livesNow = (): ViewLives => ({ sizer, tracked, logging, teaming, scheduling, tallying, replying, overviewing })
+  const livesNow = (): ViewLives => ({ sizer, tracked, logging, teaming, scheduling, tallying, replying, overviewing, queueing })
 
   on('session.start', async ($, e, next) => {
     live?.stop()
@@ -623,6 +634,7 @@ export const register: Register = on => {
     tallying?.stop()
     replying?.stop()
     overviewing?.stop()
+    queueing?.stop()
     watch?.stop()
     const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
     const configDir = await $.env.get('CLAUDE_CONFIG_DIR')
@@ -672,6 +684,20 @@ export const register: Register = on => {
         ),
       read: path => $.fs.read(path),
     }
+    // The host's queue needs no team or register, so it is read from here and not from bind().
+    const queueLive = new LiveQueue(cli, {
+      run: (argv, timeoutMs) => run(argv, { cwd: e.cwd, timeoutMs }),
+      isShown: async () => (await read($, view)) === 'queue' && (await read($, size)) !== 'minimized',
+      selected: async () => lastOpened(await read($, queueOpen)),
+      stamp: files.stamp,
+      read: files.read,
+      now: () => $.clock.now(),
+      publish: async shown => {
+        await update($, queue, () => shown)
+      },
+    })
+    queueing = queueLive
+    queueLive.startTimers((ms, fn) => $.clock.every(ms, fn))
     const env: PlacesEnv = {
       TEAMRIG_PANE_GOALS_DOC: await $.env.get('TEAMRIG_PANE_GOALS_DOC'),
       TEAMRIG_PANE_SETTINGS: await $.env.get('TEAMRIG_PANE_SETTINGS'),

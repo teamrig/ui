@@ -18,7 +18,7 @@ or mtime moved; and a 60 s tick moves the due/age labels on. No model calls, so 
 (`14:20 IDT`), as teamrig prints it: the team config's `timeZone`, else the machine's zone (the
 session's `TZ`, else the system's). A switch over the list flips it to the session's git changes, or
 to each team session's prompts and replies, or to its own inbox lines, or to the team's tree, or to the team's
-meetings, or to the tree's flow of work, or to the owner's decisions and the leaders' calls (Overview, Tasks, Changes, Conversations, Inbox, Teams, Meetings, Stats and Replies, below). Docked, its first line
+meetings, or to the tree's flow of work, or to the owner's decisions and the leaders' calls, or to the host's queue of builds, tests and merges (Overview, Tasks, Changes, Conversations, Inbox, Teams, Meetings, Stats, Replies and Queue, below). Docked, its first line
 names the session as its tab title does (`[acme] pane`: the team, then the name without the team's prefix), so
 panes open in several tabs tell apart at a glance. That line and the controls under it stay put, and the body
 scrolls under them in a window of the pane's own: the mouse wheel moves it 3 rows a tick, PgUp and PgDn a
@@ -160,7 +160,7 @@ not find lists each path it looked at; one over 256 KiB, or not text, says why i
 
 In the Tasks view, the Inbox view, the Changes view, over the Conversations list and on the Teams tab (see Changes, Conversations,
 Inbox and Teams, below), the dock shows a Find field under its switch (the Meetings view, a few rows, the Stats
-tab, numbers, and the Replies tab show none); `s` or a click
+tab, numbers, and the Replies and Queue tabs show none); `s` or a click
 puts the cursor in it, and
 it never takes the keys by itself, so the pane's other keys keep working. Each word typed must match, case
 aside, a task's id (`T52` or `52`) or the start of a word in its title, owner, who asked, goals, week, note,
@@ -328,12 +328,12 @@ too), all of it once when the session starts. When the settings file, the pointe
 config cannot be used, or the session has no folder or no home folder to find a team from, the pane
 draws one `WARN` line saying what to set or what is wrong.
 
-## Overview, Tasks, Changes, Conversations, Inbox, Teams, Meetings, Stats and Replies
+## Overview, Tasks, Changes, Conversations, Inbox, Teams, Meetings, Stats, Replies and Queue
 
-The switch, `[Overview] [Tasks] [Changes 3] [Conversations] [Inbox (2)] [Teams] [Meetings] [Stats] [Replies]`, shows in every state: open, in a dock however narrow (its
+The switch, `[Overview] [Tasks] [Changes 3] [Conversations] [Inbox (2)] [Teams] [Meetings] [Stats] [Replies] [Queue]`, shows in every state: open, in a dock however narrow (its
 buttons wrap under each other rather than clip) under the title line, above the prompt, and as the
 minimized strip. While
-the pane holds the keyboard, `z` presses Overview, `t` Tasks, `d` Changes, `g` Conversations, `u` Inbox, `e` Teams, `j` Meetings, `r` Stats and `x` Replies
+the pane holds the keyboard, `z` presses Overview, `t` Tasks, `d` Changes, `g` Conversations, `u` Inbox, `e` Teams, `j` Meetings, `r` Stats, `x` Replies and `9` Queue
 (`c` already closes the cards, `i` shows the waiting tasks alone, `m` and `w` the session's own and its working ones,
 `n` the not-started ones, and `ctrl+x x` minimizes the pane).
 
@@ -697,6 +697,20 @@ It reads no tracker or reply file: one run of the installed teamrig's `read` com
 replies; a run that fails after one worked keeps the replies last read under a `WARN` line. There is no Find field.
 While a tab's `teamrig events --publish` keeps the `replies` document written, the tab reads that file in place of the
 run, as soon as the publisher's index says it moved, and a file it cannot read has the run answer.
+
+### Queue
+
+Queue shows the host's builds, tests and merges as `teamrig queue --json` prints them, never from the queue's own
+files. A ruled header counts the steps running and waiting and says when they were printed; warnings follow it: a step
+past its time limit, a merge's check still running after its step ended, steps in a newer format. Running steps show
+their session, task, priority, kind, run time against their rough length, the ship slot they hold and a merge set aside
+while GitHub runs its checks; waiting ones their place in line, how long they waited and why, the first 20 of them and
+then `▸ n more`, a press on it showing the rest; the finished ones teamrig prints (`✓` passed or merged, `✗` failed,
+timed out or killed, `!` refused, a dim `–` withdrawn) when they ended and their reason line. A press on a step opens
+its card: run id, log, start, rough finish and time limit, a merge's pull request and each GitHub check, and the last 8
+lines of its log, read again only when the log moved. It runs the CLI every 5 s while the view shows, resting after a
+read for at least as long as that read took, and never on another view or minimized; a press reads at once. It needs
+teamrig 0.580.0 or later. No model calls, no tokens.
 
 ### Overview
 
