@@ -809,8 +809,10 @@ copy names; the local gate runs it before each push, and CI, when it runs, as th
 `export const <NAME>_VERSION` or `_FORMAT`) is lower than the one main's read modules declare, or missing
 (`BEHIND teamrig main <sha>: EVENT_VERSION 2, teamrig main 3. ...`): a pane that copied an older format
 skips every line teamrig now writes in the newer one. The local gate and the same CI job run it too, so a
-format raise in teamrig fails the next pane push until a sync. The plugin contract (`types/index.d.ts`) cannot import, so it spells the status unions
-out; a spec fails when the register adds or drops a status the pane has no glyph for.
+format raise in teamrig fails the next pane push until a sync. The plugin contract (`types/index.d.ts`) cannot import: Claude Code refuses one
+that does, and `tools/ci/plugin-contract.test.ts` fails on it. So it declares every type it names, which the hooks import from
+it, and spells the status and Stats unions out; a typecheck fails when one of them and the list it repeats part, and a
+spec when the register adds or drops a status the pane has no glyph for.
 
 Then capture teamrig again at the new pin, and commit the capture with the sync:
 
