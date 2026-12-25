@@ -164,7 +164,7 @@ describe('the switch', () => {
     const { screen, head } = await shown()
     const items = switchItems(head)
     expect(keysOf(items)).toEqual(VIEW_KEYS)
-    expect(items.map(item => (item.kind === 'button' ? item.hotkey : null))).toEqual(['z', 't', 'd', 'g', 'u', 'e', 'j', 'r', 'x'])
+    expect(items.map(item => (item.kind === 'button' ? item.hotkey : null))).toEqual(['z', 't', 'd', 'g', 'u', 'e', 'j', 'r', 'x', '9'])
     expect(items.map(item => (item.kind === 'button' ? item.press : null))).toEqual(VIEW_KEYS.map(view => ({ kind: 'view', view })))
     expect(items.map(item => (item.kind === 'button' ? item.label : null))).toEqual([
       'Overview',
