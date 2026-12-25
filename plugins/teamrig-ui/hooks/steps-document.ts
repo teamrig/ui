@@ -6,19 +6,11 @@
 // and a step whose command says anything else is left out and told in the problem line, never offered. An
 // `unchanged` answer holds no list, so it is never handed here. Pure.
 import { BY_ID, Fields, isList, leftOutLine, listOf, type BodyRead } from './document-fields'
+import type { PendingStep } from '../types'
 import type { ReadDocument } from './read-document'
 
-/** One step teamrig needs its person to take. */
-export type PendingStep = {
-  /** The step's kind, such as `config-format`: what `teamrig steps run` takes. */
-  readonly id: string
-  readonly title: string
-  readonly why: string
-  /** What the step changes, a line each. */
-  readonly preview: readonly string[]
-  /** What the person types in a tab to take the step. */
-  readonly command: string
-}
+// The plugin contract (types/index.d.ts) cannot import, so it declares what a step is; its readers take it from here.
+export type { PendingStep }
 
 /** A step's kind as teamrig names one: lower-case words joined by hyphens. */
 const STEP_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/

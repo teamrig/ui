@@ -217,6 +217,118 @@ export type DecisionsRead = {
   readonly calls: readonly CallRow[]
 }
 
+/** The date a task works to: its own due, or the earlier one of a task that needs it. */
+export type PlanDue = {
+  /** As stored: a day of the team's zone, or a day and time in UTC. */
+  readonly due: string
+  /** The same moment, in milliseconds. */
+  readonly at: number
+  /** The needing task whose due this is; null when it is the task's own. */
+  readonly from: string | null
+}
+
+/** The best of the active tasks that need a task, and how many need it. */
+export type PlanUnblocks = { readonly first: string; readonly priority: number; readonly count: number }
+
+/** The ranked goal a task's score was read from. */
+export type PlanGoal = { readonly tag: string; readonly rank: number }
+
+/**
+ * A task another one is planned after or waits on. `team` is null for a task of the same register; `owner` and
+ * `status` are null for an id no register of the tree holds any more, which was retired, so finished.
+ */
+export type PlanNeed = { readonly id: string; readonly team: string | null; readonly owner: string | null; readonly status: string | null }
+
+/** An active task of another session, in the same register, that needs a task. */
+export type PlanNeeder = { readonly id: string; readonly owner: string; readonly due: PlanDue | null }
+
+/**
+ * Who moves first so a task can finish, on which task: its owner's work, a decision or an approval asked of `who`,
+ * the owner again once `at` has come (null for a stored time teamrig could not read as a moment), or the owner of
+ * `need`, an unfinished task `team`'s register holds. `behind` is an in-progress task of the same session it works
+ * first. `unknown` is a move of a kind a later minor added.
+ */
+export type PlanMove =
+  | { readonly kind: 'work' | 'decision' | 'approval'; readonly who: string; readonly task: string; readonly behind: string | null }
+  | { readonly kind: 'time'; readonly who: string; readonly task: string; readonly behind: string | null; readonly at: number | null }
+  | { readonly kind: 'elsewhere'; readonly who: string; readonly task: string; readonly team: string; readonly need: string }
+  | { readonly kind: 'unknown' }
+
+/** One active task as the team's plan places it. */
+export type PlannedTask = {
+  readonly id: string
+  /** The park rule takes it out of the lists. */
+  readonly parked: boolean
+  readonly pinned: boolean
+  /** 0 is expedite, 1 near-term prep, then the team's class bands; the lowest first. */
+  readonly band: number
+  /** No wait of it is pending and every task it is planned after is finished. */
+  readonly ready: boolean
+  /** Cost of delay over size; the highest first. */
+  readonly score: number
+  readonly started: boolean
+  readonly due: PlanDue | null
+  readonly unblocks: PlanUnblocks | null
+  /** Tagged with the week plan in force. */
+  readonly inWeek: boolean
+  /** Its size in percent of the weekly limit; null when not sized. */
+  readonly size: number | null
+  readonly costOfDelay: number
+  /** The work left the score divides by, in percent of the weekly limit. */
+  readonly sizePct: number
+  readonly workClass: string
+  readonly goal: PlanGoal | null
+  readonly prep: boolean
+  readonly needs: readonly PlanNeed[]
+  /** The one with the earliest date first, then in plan order. */
+  readonly neededBy: readonly PlanNeeder[]
+  /** Null when every unfinished need of it runs into a loop. */
+  readonly next: PlanMove | null
+}
+
+/** A finished task and the work class its rank is shown with. */
+export type FinishedTask = { readonly id: string; readonly workClass: string }
+
+/** A card the owner put off: the time it comes back as stored, and the same moment; null for a text that reads as no time. */
+export type LaterCard = { readonly id: string; readonly until: string; readonly at: number | null }
+
+/** One session's cards on the owner, as `teamrig meet` asks them. */
+export type SessionCards = {
+  readonly session: string
+  /** The ids the lead asks the owner now, in plan order. */
+  readonly due: readonly string[]
+  /** The cards the owner put off, the soonest back first. */
+  readonly later: readonly LaterCard[]
+}
+
+/** What the `plan` document says. */
+export type PlanRead = {
+  /** When teamrig judged the plan, in milliseconds. */
+  readonly at: number
+  /** The first moment after `at` an answer may change with no file moving; null with none ahead. */
+  readonly validUntil: number | null
+  /** The week plan in force; null with none. */
+  readonly week: string | null
+  /** The active tasks in plan order: the place in this list is the rank. */
+  readonly tasks: readonly PlannedTask[]
+  /** The finished tasks the register still holds, in the order served. */
+  readonly finished: readonly FinishedTask[]
+  /** Each session with a card on the owner, in the order served; null from a teamrig older than interface 1.5. */
+  readonly ownerCards: readonly SessionCards[] | null
+}
+
+/** One step teamrig needs its person to take. */
+export type PendingStep = {
+  /** The step's kind, such as `config-format`: what `teamrig steps run` takes. */
+  readonly id: string
+  readonly title: string
+  readonly why: string
+  /** What the step changes, a line each. */
+  readonly preview: readonly string[]
+  /** What the person types in a tab to take the step. */
+  readonly command: string
+}
+
 /** Everything a drawing needs, rebuilt when a register file changes. */
 export type Snapshot = {
   /** The tasks a drawing can show: the active ones and those finished within HELD_DAYS of the fold (hooks/done.ts isHeldFinished). */
@@ -281,13 +393,13 @@ export type Snapshot = {
    * teamrig's own tree gives of each. Null before a read, from the file fold alone, and from a teamrig that serves
    * none (older than interface 1.1).
    */
-  plan: import('../hooks/plan-document').PlanRead | null
+  plan: PlanRead | null
   /**
    * The one-time steps teamrig needs its person to take, in the order they are taken, as teamrig's steps document last
    * served them (hooks/steps-document.ts): the band above the prompt shows them and offers to type each one's command.
    * Empty with none pending, before a read, and from a teamrig that serves none (older than interface 1.9).
    */
-  steps: readonly import('../hooks/steps-document').PendingStep[]
+  steps: readonly PendingStep[]
   /** When it was built, so due and age labels move on without a file change. */
   now: number
 }
