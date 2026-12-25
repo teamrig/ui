@@ -33,6 +33,7 @@ import { isHeldFinished } from './done'
 import { inboxItems } from './inbox'
 import { teamLeads } from './leads'
 import { rowOf } from './log'
+import { OlderMarks, type CoveredWindow } from './older-marks'
 import type { TeamFiles } from './places'
 import { taskNumber } from './task-words'
 import { isActive } from './view'
@@ -97,7 +98,7 @@ export function registerPaths(dirs: RegisterDirs): RegisterPaths {
  * rotated is one append-only file (about 320 bytes an event), so it reaches this near 13,000 events. A
  * rotated one splits its history into archive segments and keeps the working set in its snapshot, so the
  * pane reads small files: the snapshot and tail on each change, and a segment only when the snapshot
- * cannot be used (and then once, as segments never change).
+ * cannot be used or the turn log is kept past its event window (older-marks.ts), as segments never change.
  */
 export const MAX_READ_BYTES = 4 * 1024 * 1024
 
@@ -272,6 +273,8 @@ export class LayoutRegister {
   /** The segments the last read plan named, by number: a segment is never rewritten, so each is read once. */
   private segments = new Map<number, EventLogRead>()
   private value: RegisterSnapshot = readRegister('')
+  /** The last segment folded into the snapshot `value` was put together from; null when it holds the whole history. */
+  private covered: number | null = null
   /** True until a read put the register together: a failed one (a segment missing or locked) is retried on the next poll, though no file moved. */
   private stale = true
   /**
@@ -291,6 +294,12 @@ export class LayoutRegister {
 
   get current(): RegisterSnapshot {
     return this.value
+  }
+
+  /** The current register's event window and the segments that hold the events before it; null when it holds every event. */
+  get coveredWindow(): CoveredWindow | null {
+    const { window } = this.value
+    return this.covered === null || window === null ? null : { covered: this.covered, window }
   }
 
   /** Why the register drawn is not the one the files hold now: a segment too big to fold; null when it is. */
@@ -323,6 +332,7 @@ export class LayoutRegister {
     }
     this.segments = segments
     this.value = assemble(plan, [...segments.values()], this.tail.current)
+    this.covered = plan.base?.header.covered ?? null
     this.unfolded = null
     this.stale = false
     return true
@@ -364,6 +374,8 @@ export class TaskRegisterSource {
   private tasks: TaskRow[] = []
   /** The sessions' work on their own tasks over the turn log's kept hours, as the events last folded (work.ts). */
   private work: readonly WorkMark[] = []
+  /** Those of them older than the register's event window, read from its archive segments. */
+  private readonly olderMarks: OlderMarks
   private inbox: WatchedFile<string[]> | null = null
   private lastArea: string | null = null
   private readonly files: Files
@@ -382,6 +394,8 @@ export class TaskRegisterSource {
     const { requireDecisionCard: _judgedByTeamrig, ...drawn } = settings
     this.drawn = drawn
     this.register = new LayoutRegister(files, paths.events)
+    const layout = layoutPaths(paths.events)
+    this.olderMarks = new OlderMarks(n => readSegment(files, layout, n))
     this.marks = new WatchedFile(files, paths.marks, readMarks, readMarks(''))
     this.names = team === null ? null : new TeamNames(files, team)
     this.keepHours = team?.turnLog?.keepHours ?? null
@@ -400,12 +414,7 @@ export class TaskRegisterSource {
         .map(task => rowOf(task))
         .filter(task => isActive(task) || isHeldFinished(task, now))
         .sort((a, b) => taskNumber(a.id) - taskNumber(b.id))
-      // The working set keeps each live and recently finished task's events from its window's start (layout 5: its
-      // tasks as they stood then seed the owners), or its whole history before it; a task a compaction retired that
-      // is touched again marks nothing, its owner no longer read.
-      const { events } = this.register.current.read
-      const atWindowStart = this.register.current.window?.tasks
-      this.work = this.keepHours === null ? [] : workMarks(events, now - this.keepHours * HOUR_MS, atWindowStart)
+      this.work = this.keepHours === null ? [] : await this.workSince(now - this.keepHours * HOUR_MS)
     }
     const marksChanged = await this.marks.refresh()
     const { byArea, areaBySession } = indexMarks(this.marks.current.marks)
@@ -434,11 +443,23 @@ export class TaskRegisterSource {
       work: this.work,
       unreadInbox: unread === null ? null : unread.lines.length,
       inbox: inboxItems(lines, unread === null ? null : unread.total - unread.lines.length, now),
-      problem: joinedProblems([skippedText(this.paths, this.register.current, this.marks.current), this.register.problem]),
+      problem: joinedProblems([skippedText(this.paths, this.register.current, this.marks.current), this.register.problem, this.olderMarks.problem]),
       ...this.drawn,
       plan: null,
       now,
     }
     return { snapshot, isServedMoved, isAreaMoved: areaChanged }
+  }
+
+  /**
+   * The work marks at `since` (ms) or after. The working set keeps each live and recently finished task's events from
+   * its window's start (layout 5: its tasks as they stood then seed the owners), or its whole history before layout 5;
+   * the marks before that window come from the archive. A task a compaction retired that is touched again marks
+   * nothing, its owner no longer read.
+   */
+  private async workSince(since: number): Promise<readonly WorkMark[]> {
+    const { read, window } = this.register.current
+    const older = await this.olderMarks.since(since, this.register.coveredWindow)
+    return [...older, ...workMarks(read.events, since, window?.tasks)]
   }
 }
