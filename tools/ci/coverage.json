@@ -3,7 +3,10 @@
   "total": { "lines": 97, "branches": 93, "functions": 96 },
   "perFile": { "lines": 90, "branches": 80, "functions": 85 },
   "testSupport": ["tools/lib/fake-claude.ts", "tools/lib/fake-git.ts", "tools/lib/temp-repo.ts", "plugins/teamrig-ui/tests/"],
-  "typeOnly": { "plugins/teamrig-ui/hooks/spawn-stream.ts": "the SpawnStream port and its piece and end types only" },
+  "typeOnly": {
+    "plugins/teamrig-ui/hooks/same.ts": "the Same type only, which holds the plugin contract's unions to the lists they spell out",
+    "plugins/teamrig-ui/hooks/spawn-stream.ts": "the SpawnStream port and its piece and end types only"
+  },
   "unmeasured": {
     "plugins/teamrig-ui/hooks/register.tsx": "The engine's entry: JSX and the engine's runtime (atom, read, update from claude-code), which node cannot load. tests/pane.test.ts drives every hook it registers, under `claude plugin test`, whose runner reports no coverage.",
     "plugins/teamrig-ui/scripts/sync-core.ts": "A maintainer's script run against a teamrig checkout at the pinned commit; its logic is scripts/vendor.ts, measured here. Its own reads and writes have no test yet.",

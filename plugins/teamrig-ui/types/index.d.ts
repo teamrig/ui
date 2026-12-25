@@ -718,26 +718,26 @@ export type StatsChoice =
  */
 export type StatsScope = Exclude<StatsChoice, { readonly kind: 'tree' }>
 
-/** The days a Stats view counts (hooks/stats-terms.ts STATS_RANGES). */
-export type StatsRange = (typeof import('../hooks/stats-terms').STATS_RANGES)[number]
+/** The days a Stats view counts (hooks/stats-terms.ts STATS_RANGES, which fails to compile when they part, as for the unions below). */
+export type StatsRange = '7d' | '30d' | '90d' | '180d' | '1y' | 'all'
 
 /** A status a day's end counts as active (hooks/stats-terms.ts STATS_ACTIVE_STATUSES). */
-export type ActiveStatus = (typeof import('../hooks/stats-terms').STATS_ACTIVE_STATUSES)[number]
+export type ActiveStatus = 'open' | 'in-progress' | 'verifying' | 'waiting'
 
 /** The active tasks in each active status. */
 export type ActiveCounts = Readonly<Record<ActiveStatus, number>>
 
 /** Who asked for new work (hooks/stats-terms.ts WORK_SOURCES). */
-export type WorkSource = (typeof import('../hooks/stats-terms').WORK_SOURCES)[number]
+export type WorkSource = 'self' | 'owner' | 'lead' | 'github' | 'session'
 
 /** What a waiting task waits on (hooks/stats-terms.ts WAIT_KINDS). */
-export type WaitKind = (typeof import('../hooks/stats-terms').WAIT_KINDS)[number]
+export type WaitKind = 'decision' | 'approval' | 'task' | 'time'
 
 /** A Health tile's or an area cell's level (hooks/stats-terms.ts HEALTH_LEVELS). */
-export type HealthLevel = (typeof import('../hooks/stats-terms').HEALTH_LEVELS)[number]
+export type HealthLevel = 'good' | 'warn' | 'bad'
 
 /** A Bottlenecks measure (hooks/stats-terms.ts AREA_MEASURES). */
-export type AreaMeasure = (typeof import('../hooks/stats-terms').AREA_MEASURES)[number]
+export type AreaMeasure = 'bugs' | 'p1' | 'p1Late' | 'low' | 'waits'
 
 /** One day of the range, as the `stats` document serves it. */
 export type StatsDay = {
