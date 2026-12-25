@@ -1,15 +1,15 @@
 ---
 name: teamrig-ui-guide
-description: Use when running the teamrig pane or learning what it shows, its /teamrig-ui command, keys, Overview, Changes, Conversations, Inbox, Teams, Meetings, Stats, Replies views, where it finds the register, requirements.
+description: Use when running the teamrig pane or learning what it shows, its /teamrig-ui command, keys, Overview, Changes, Conversations, Inbox, Teams, Meetings, Stats, Replies, Queue views, the register's place, requirements.
 ---
 
 # teamrig-ui guide
 
 teamrig-ui is a Claude Code plugin that shows a session's teamrig tasks, and the files it changed in git,
 beside the conversation. It only reads: the [teamrig](https://github.com/GeneralA6/teamrig) CLI writes the task
-register and the inboxes, and the pane draws what is there. Two places run teamrig's CLI instead: the Meetings view, to
-list the team's meetings and to start one, and the Teams tab's `[Meet]`, to have a session bring the owner its cards,
-and `[Wake]`, to wake a session by hand.
+register and the inboxes, and the pane draws what is there. Three places run teamrig's CLI instead: the Meetings view, to
+list the team's meetings and to start one, the Teams tab's `[Meet]`, to have a session bring the owner its cards,
+and `[Wake]`, to wake a session by hand, and the Queue view, to show the host's queue (`teamrig queue --json`).
 It makes no model calls and uses no tokens.
 
 The pane is pre-release: it runs on Claude Code's function hooks (`hooks/hooks.json` loads `./register.tsx` as a
@@ -28,7 +28,7 @@ module in Claude Code's own runtime), an early-access plugin surface that may ch
 | Claude Code | 2.1.295 or later | CI runs the plugin's tests on 2.1.295, the oldest release they pass on; earlier test kits cannot draw a pane. On an older one the pane draws a `WARN` line with the fix. |
 | Fullscreen layout | `"tui": "fullscreen"` in `~/.claude/settings.json` | Only the fullscreen layout docks the pane on the right. Without it the pane sits above the prompt. |
 | Terminal width | 110 columns to dock, 144 to open by itself | Narrower, the pane sits above the prompt; `/teamrig-ui` opens it at any width. |
-| teamrig | a team with a register; for the Meetings view, the teamrig plugin 0.208.0 or later installed in Claude Code, for the Teams tab's `[Meet]`, 0.209.0 or later, for its `[Wake]`, 0.319.0 or later, and for the Replies tab, 0.534.0 or later | The pane shows the register teamrig writes. Without one it shows a `WARN` line ([reference.md](reference.md#warn-lines-and-their-fixes)). The Meetings view, `[Meet]` and `[Wake]` run the CLI of the teamrig plugin it finds in Claude Code's plugin list. |
+| teamrig | a team with a register; for the Meetings view, the teamrig plugin 0.208.0 or later installed in Claude Code, for the Teams tab's `[Meet]`, 0.209.0 or later, for its `[Wake]`, 0.319.0 or later, for the Replies tab, 0.534.0 or later, and for the Queue view, 0.580.0 or later | The pane shows the register teamrig writes. Without one it shows a `WARN` line ([reference.md](reference.md#warn-lines-and-their-fixes)). The Meetings view, `[Meet]` and `[Wake]` run the CLI of the teamrig plugin it finds in Claude Code's plugin list. |
 | git | on the PATH | Only for the Changes tab, which runs `git status` per repo, `git diff` and `git grep` to count the changed lines, and `git diff` for each file's diff you open. Without it the pane draws a `WARN` line with the fix. |
 | Node.js | `node` on the PATH for the Meetings view, `[Meet]` and `[Wake]`, as teamrig needs; 24.18 or later to develop it | The pane runs inside Claude Code; the Meetings view, `[Meet]` and `[Wake]` run teamrig's CLI with `node`. The repository's tools and tests run on Node (`engines` in `package.json`). |
 | Operating system | Linux, Windows or macOS | CI runs the tests on ubuntu, windows and macos, each on Node 24 (a newer Node.js is not tested), and the plugin tests in Claude Code on each. CI runs them on every pull request before it merges. |
@@ -121,6 +121,7 @@ groups (the views, the list's own, a page's steps, the status bar's) and how the
 | `j` | The Meetings view: the team's booked meetings by time, each a press that opens its card, where a scheduled one starts (see [The Meetings view](#the-meetings-view)) |
 | `r` | The Stats tab: teamrig's stats as Health tiles and the flow of work, for the scope and range it picks (see [The Stats tab](#the-stats-tab)) |
 | `x` | The Replies tab: the replies the team owes on its trackers, the session's own or the team's, first due first (see [The Replies tab](#the-replies-tab)) |
+| `9` | The Queue view: the host's running, waiting and finished builds, tests and merges, each a press that opens its card with its merge's checks and its log's last lines (see [The Queue view](#the-queue-view)) |
 | `m` | Tasks: this session's area (`mine`) |
 | `a` | Tasks: every owner (`all`) |
 | `o` | mine: only the tasks done today (the status bar's `done today`); again shows every task |
@@ -174,9 +175,9 @@ On top of the band, the first one-time step teamrig needs its person to take (te
 `type it in` button puts the step's command, as teamrig serves it (its `steps run` with `--yes`), in the prompt box
 as a draft, sending nothing; Enter takes the step. A toast says when the box refused it and what to type instead. It shows with no area too.
 
-Minimized, the pane is the `[Overview] [Tasks] [Changes n] [Conversations] [Inbox (n)] [Teams] [Meetings] [Stats] [Replies]` switch, then a dim `· minimized, press a view`
+Minimized, the pane is the `[Overview] [Tasks] [Changes n] [Conversations] [Inbox (n)] [Teams] [Meetings] [Stats] [Replies] [Queue]` switch, then a dim `· minimized, press a view`
 (on a row of its own, with no `·`, in a dock too narrow for both). A
-click on any of its buttons, `z`, `t`, `d`, `g`, `u`, `e`, `j`, `r` or `x`, or `/teamrig-ui` opens it in full again. Its size (open or minimized) is kept for the next
+click on any of its buttons, `z`, `t`, `d`, `g`, `u`, `e`, `j`, `r`, `x` or `9`, or `/teamrig-ui` opens it in full again. Its size (open or minimized) is kept for the next
 session.
 
 ## Where the pane sits
@@ -827,6 +828,34 @@ moved. It needs teamrig 0.534.0 or later; an older one refuses the read, and the
 in the document is a `WARN` line over the replies; a run that fails after one worked keeps the replies last read under
 a `WARN` line. It has no Find field. While the team's publisher writes the `replies` document, the tab reads that file as
 soon as it moves, with no run.
+
+## The Queue view
+
+`9`, or Queue on the switch, shows the host's builds, tests and merges, every team's, as `teamrig queue --json` prints
+them: the pane never reads the queue's own files. A ruled header counts the steps running and waiting and says when
+teamrig printed them (`2 running · 1 waiting · read 14:00:05 IDT`). Warnings follow it, in yellow: a running step past
+its time limit, a merge's GitHub check still running after its step ended, and steps printed in a newer format than the
+pane reads. Then three sections, each only with steps:
+
+- **Running**: `◐` and what it runs, in bold; under it, dim, its session, task, priority and kind, how long it has
+  run against its rough length (`12 min of ~8 min`, yellow past it), `ship slot` while it holds the host's one
+  merge slot, and `set aside: waiting on GitHub` (`◑`) for a merge whose host share is set aside while CI runs.
+- **Waiting**: its place in line (`1.`), how long it has waited and why (the ship slot, memory, its turn in line, …).
+  The first 20 show, then `▸ n more`, a press on it showing the rest; a step whose card is open stays shown.
+- **Finished**: the last ones teamrig prints, newest first: `✓` passed or merged, `✗` failed, timed out or killed,
+  `!` refused, a dim `–` withdrawn; when it ended, how long it ran and its reason line.
+
+A press on a step's row (a click, Enter or Space) opens its card, and again closes it: its run id, its log (a press
+opens the file), when it started, its rough finish and time limit (a waiting step: when it was queued; a finished one:
+when it ended and its exit code); for a merge its pull request (a press opens it), the merge's verdict and when GitHub
+was last asked, then each check with its state and run time, its name a press to its job; and the last 8 lines of its
+log. The log of the card opened last is read with each poll, again only when its size or time moved and never past
+4 MiB.
+
+While the view shows it runs `teamrig queue --json` every 5 seconds and at once on a press (no GitHub call: teamrig
+prints the checks it last read). A poll never overlaps a read, and after one the polls rest for at least as long as it
+took, so a slow host reads less often; on another view, or minimized, it runs nothing. It needs teamrig 0.580.0 or
+later; an older one refuses the read, and the view says why. It has no Find field.
 
 ## The Overview tab
 

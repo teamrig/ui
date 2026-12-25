@@ -597,7 +597,7 @@ export const register: Register = on => {
   let replying: LiveReplies | null = null
   /** Reads the owner's decisions and the leaders' calls again while the Overview tab shows; set when the session starts, null with no team. */
   let overviewing: LiveOverview | null = null
-  /** Reads the host's queue again while the Queue view shows; set when the session starts, with or without a team: the queue is the host's. */
+  /** Reads the host's queue again while the Queue view shows; set when the session starts, whatever register it draws: the queue is the host's. */
   let queueing: LiveQueue | null = null
   /** Runs the teamrig CLI on a Teams tab session row's press ([Meet], [Wake]); set when the session starts, null with no team. */
   let pressing: SessionActs | null = null

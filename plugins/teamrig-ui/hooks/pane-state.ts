@@ -101,7 +101,7 @@ const NO_REPLIES_SCOPE: RepliesScope | null = null
 /** The Overview tab's decisions (overview-source.ts) while their first read runs, and in a project with no team. */
 const OVERVIEW_READING: OverviewView = { kind: 'reading' }
 export const NO_TEAM_OVERVIEW: OverviewView = { kind: 'no-team' }
-/** The Queue view's steps (queue.ts) while their first read runs: the queue is the host's, so a project with no team reads it too. */
+/** The Queue view's steps (queue.ts) while their first read runs: the queue is the host's, so no team's register changes it. */
 const QUEUE_READING: QueueView = { kind: 'reading' }
 /** No press on a Teams tab session row answered yet (session-acts.ts). */
 export const NO_ANSWER: SessionAnswer | null = null
