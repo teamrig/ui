@@ -302,3 +302,20 @@ export function printed(...documents: readonly JsonRecord[]): CliRun {
 export function refused(why: string): CliRun {
   return { exitCode: 2, stdout: '', stderr: `REFUSED ${why}`, isStdoutTruncated: false }
 }
+
+/**
+ * Serves the `stats` document over `tasks` (behind the active count), echoing the run's
+ * range and session so a press that re-asks draws what it asked; `over` sets any other field.
+ */
+export function servedStats(tasks: readonly JsonRecord[] = [statsTask('T1')], over: JsonRecord = {}): (asked: StatsAsked) => JsonRecord {
+  return asked => statsDocument('s1', {
+    range: asked.range ?? '30d',
+    session: asked.owner,
+    tasks,
+    behind: { active: tasks.map(each => each['id']), opened: [], closed: [], overdue: [], overdueP1: [], ownerDecisions: [] },
+    ...over,
+  })
+}
+
+/** The task that the `stats` document of team web names in the specs of the Stats tab. */
+export const PRICING_TASK = statsTask('T1', { title: { text: 'Ship the pricing page', source: 'team' }, owner: 'web' })

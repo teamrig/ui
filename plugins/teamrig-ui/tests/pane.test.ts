@@ -14,7 +14,7 @@ import { machineZoneOf } from '../hooks/zone'
 import { type HireRecord, type RetireRecord } from '../hooks/core/read/index'
 import type { JsonRecord } from '../hooks/read-document'
 import { fakeRead, type FakeDisk } from './fake-read'
-import { askedOf, printed, statsAskedOf, statsDocument, statsTask, task, tasksDocument, type StatsAsked } from './served-documents'
+import { askedOf, printed, statsAskedOf, task, tasksDocument, type StatsAsked, PRICING_TASK, servedStats } from './served-documents'
 import { HOUR, NOW, S1, bigRegister, createLine, iso, markLine, statusLine } from './fixtures'
 import { hire, retire } from './team-fixtures'
 
@@ -188,20 +188,6 @@ type FakeRepos = {
    * every other `read`, which refuses it: the fake folds no stats from a register's files.
    */
   stats?: (asked: StatsAsked) => JsonRecord
-}
-
-/**
- * Serves the `stats` document of served-documents.ts over `tasks` (behind the active count), echoing the run's
- * range and session so a press that re-asks draws what it asked; `over` sets any other field.
- */
-function servedStats(tasks: readonly JsonRecord[] = [statsTask('T1')], over: JsonRecord = {}): (asked: StatsAsked) => JsonRecord {
-  return asked => statsDocument('s1', {
-    range: asked.range ?? '30d',
-    session: asked.owner,
-    tasks,
-    behind: { active: tasks.map(each => each['id']), opened: [], closed: [], overdue: [], overdueP1: [], ownerDecisions: [] },
-    ...over,
-  })
 }
 
 /** A `teamrig read` run in `cwd`, answered from the disk (fake-read.ts). */
@@ -2439,9 +2425,6 @@ test("the switch's Meetings button lists the team's meetings through the teamrig
   expect(buttonKeys(await pane.drawn()).filter(key => key.startsWith('meeting:M3:') && !key.startsWith('meeting:M3:card'))).toEqual([])
 })
 
-/** The task teamrig's stats document of team web names in the specs below. */
-const PRICING_TASK = statsTask('T1', { title: { text: 'Ship the pricing page', source: 'team' }, owner: 'web' })
-
 test("the switch's Stats button, key r, draws teamrig's stats document of the pane's team with no Find field; a press on a range reads it over that range", async ($, on) => {
   // A session of team web, its pointer file in /work; teamrig serves web's stats with T1 active.
   const { disk, readRuns } = await start(on, {}, { roots: {}, statuses: {}, stats: servedStats([PRICING_TASK]) }, { USERPROFILE: HOME })
@@ -2468,171 +2451,14 @@ test("the switch's Stats button, key r, draws teamrig's stats document of the pa
   expect(await drawsLine(pane, /^Range {2}7 d {2}30 d {2}90 d {2}180 d {2}\[1 y\] {2}all$/)).toBe(true)
   expect(await drawsLine(pane, /^▸ Flow · last 1 y · opened 1 · closed 0 · net \+1$/)).toBe(true)
   expect(readRuns.filter(run => run.startsWith('read stats')).at(-1)).toMatch(/ --range 1y\b/)
-})
 
-test("a press on a Health count lists its tasks under back and the trail `Stats › Active (1)`; back shows the numbers, a held task's row opens its page", async ($, on) => {
-  // A session of team web, its pointer file in /work, its register holding T1, open, which teamrig's stats name.
-  const { disk } = await start(on, {}, { roots: {}, statuses: {}, stats: servedStats([PRICING_TASK]) }, { USERPROFILE: HOME })
-  disk.write('/work/.teamrig.json', [JSON.stringify({ team: 'web' })])
-  disk.write('/Homes/tester/.teamrig/teams/web/config.json', ['{}'])
-  disk.write('/Homes/tester/.teamrig/teams/web/state/events.jsonl', [createLine('T1', { owner: 'web', by: 'lead', at: NOW - HOUR, title: 'Ship the pricing page' })])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: STATS_PROPS })
-  await pane.press({ key: 'stats' })
-  const activeKey = (keys: readonly string[]) => keys.find(key => key.startsWith('stats:list:active:'))
-  const pressActive = async () => {
-    const key = activeKey(buttonKeys(await pane.drawn()))
-    if (key === undefined) throw new Error('no press on the backlog tile\'s active count')
-    await pane.press({ key })
-  }
+  // A count's list as the engine draws its head: back, and a trail cut at its end.
   expect(keyedProps(await pane.drawn(), 'back')).toBeNull()
-
-  await pressActive()
+  const activeKey = buttonKeys(await pane.drawn()).find(key => key.startsWith('stats:list:active:'))
+  if (activeKey === undefined) throw new Error("no press on the backlog tile's active count")
+  await pane.press({ key: activeKey })
   expect(keyedProps(await pane.drawn(), 'back')).toMatchObject({ label: '‹ back', hotkey: 'b', variant: 'secondary' })
   expect(await pane.find({ type: 'Text', text: 'Stats › Active (1)' })).toMatchObject({ props: { wrap: 'truncate-end' } })
-  expect(await drawsLine(pane, /^The active tasks in web, p1 first, then by due date\.$/)).toBe(true)
-  expect(await drawsLine(pane, /^○ T1 {2}Ship the pricing page$/)).toBe(true)
-  expect(await drawsLine(pane, /^Health$/)).toBe(false)
-  expect(activeKey(buttonKeys(await pane.drawn()))).toBeUndefined()
-
-  await pane.press({ key: 'back' })
-  expect(keyedProps(await pane.drawn(), 'back')).toBeNull()
-  expect(await drawsLine(pane, /^Health$/)).toBe(true)
-
-  await pressActive()
-  await pane.press({ key: 'stats:list:web/T1' })
-  expect(keyedProps(await pane.drawn(), 'tasks')).toMatchObject({ variant: 'primary' })
-  expect(await drawsLine(pane, /Ship the pricing page/)).toBe(true)
-})
-
-/** Mounts the pane of a session of team acme on the Teams tab, tall enough to hold every Stats section. */
-async function mountOnTeams($: TestEngine, on: On): Promise<Mounted<'Pane'>> {
-  await startWithTeam(on)
-  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: STATS_PROPS })
-  await pane.press({ key: 'team' })
-  return pane
-}
-
-/** Presses the [Stats] of the Teams tab row that opens the Stats tab on `scope`, as rows.ts statsPressKey words it. */
-async function pressRowStats(pane: Mounted<'Pane'>, scope: string): Promise<void> {
-  const key = buttonKeys(await pane.drawn()).find(found => found.startsWith(`stats:open:${scope}:`))
-  if (key === undefined) throw new Error(`no [Stats] on the row of ${scope}`)
-  await pane.press({ key })
-}
-
-/** Presses the Health tile's count of the active tasks, which lists them. */
-async function pressActiveCount(pane: Mounted<'Pane'>): Promise<void> {
-  const key = buttonKeys(await pane.drawn()).find(found => found.startsWith('stats:list:active:'))
-  if (key === undefined) throw new Error("no press on the backlog tile's active count")
-  await pane.press({ key })
-}
-
-test("[Stats] on a team's row opens the Stats tab on that team, on a session's on that session, under back and the trail `Teams › Stats`; back shows the Teams tab", async ($, on) => {
-  const pane = await mountOnTeams($, on)
-  expect(keyedProps(await pane.drawn(), 'back')).toBeNull()
-
-  await pressRowStats(pane, 'team:acme')
-  expect(keyedProps(await pane.drawn(), 'stats')).toMatchObject({ variant: 'primary' })
-  expect(await drawsLine(pane, /^Scope {2}\[acme\]/)).toBe(true)
-  expect(keyedProps(await pane.drawn(), 'back')).toMatchObject({ label: '‹ back', hotkey: 'b', variant: 'secondary' })
-  expect(await pane.find({ type: 'Text', text: 'Teams › Stats' })).toMatchObject({ props: { wrap: 'truncate-end' } })
-
-  await pane.press({ key: 'back' })
-  expect(keyedProps(await pane.drawn(), 'team')).toMatchObject({ variant: 'primary' })
-  expect(keyedProps(await pane.drawn(), 'back')).toBeNull()
-
-  await pressRowStats(pane, 'session:acme/api')
-  expect(await drawsLine(pane, /^Scope .*\[api ×\]$/)).toBe(true)
-})
-
-test('back from a Stats tab a Teams row opened brings that row into a dock too short to hold the tree', async ($, on) => {
-  const { disk } = await startWithTeam(on)
-  const sessions = Array.from({ length: 60 }, (_, i) => `s${i + 1}`)
-  disk.write(`${TEAMS}/acme/config.json`, [JSON.stringify({ team: { id: 'acme' }, sessions: ['lead', ...sessions], roles: { lead: 'lead' } })])
-  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: STATS_PROPS })
-  await pane.press({ key: 'team' })
-  await pressRowStats(pane, 'session:acme/s50')
-  await pane.redraw(WIDE)
-
-  await pane.press({ key: 'back' })
-  expect(await drawsLine(pane, /● acme-s50\b/)).toBe(true)
-  expect(await drawsLine(pane, /● acme-s1\b/)).toBe(false)
-})
-
-test("the Stats switch button drops a Teams row's back, the tab staying on the row's scope", async ($, on) => {
-  const pane = await mountOnTeams($, on)
-  await pressRowStats(pane, 'team:acme')
-
-  await pane.press({ key: 'stats' })
-  expect(keyedProps(await pane.drawn(), 'back')).toBeNull()
-  expect(await pane.find({ type: 'Text', text: 'Teams › Stats' })).toBeUndefined()
-  expect(await drawsLine(pane, /^Scope {2}\[acme\]/)).toBe(true)
-})
-
-test("a Health count's list opened under a Teams row's back keeps its own back first; a second back leaves for the Teams tab", async ($, on) => {
-  const pane = await mountOnTeams($, on)
-  await pressRowStats(pane, 'team:acme')
-
-  await pressActiveCount(pane)
-  expect(await pane.find({ type: 'Text', text: /^Stats › Active/ })).toBeDefined()
-
-  await pane.press({ key: 'back' })
-  expect(keyedProps(await pane.drawn(), 'stats')).toMatchObject({ variant: 'primary' })
-  expect(await pane.find({ type: 'Text', text: 'Teams › Stats' })).toBeDefined()
-
-  await pane.press({ key: 'back' })
-  expect(keyedProps(await pane.drawn(), 'team')).toMatchObject({ variant: 'primary' })
-})
-
-test("[Stats] on a Teams row shows the tab's numbers, never a Health count's list left open there", async ($, on) => {
-  const pane = await mountOnTeams($, on)
-  await pane.press({ key: 'stats' })
-  await pressActiveCount(pane)
-  await pane.press({ key: 'team' })
-
-  await pressRowStats(pane, 'team:acme')
-  expect(await pane.find({ type: 'Text', text: 'Teams › Stats' })).toBeDefined()
-  expect(await drawsLine(pane, /^Health$/)).toBe(true)
-})
-
-test('the six sections after Flow draw folded, each header alone answering; a press opens one, and a name in People scopes the tab to that session', async ($, on) => {
-  // A session of team web, its pointer file in /work; teamrig's stats count T1, opened with no goal and done by api.
-  const done = statsTask('T1', { title: { text: 'Ship the pricing page', source: 'team' }, status: 'done' })
-  const { disk } = await start(on, {}, {
-    roots: {},
-    statuses: {},
-    stats: servedStats([done], {
-      all: { active: 0, leadTime: { count: 1, median: 0, p85: 0 }, cycleTime: { count: 0, median: null, p85: null }, overdue: { count: 0, p1: 0 }, due: { total: 0, onTime: 0 } },
-      neverStarted: 1,
-      people: [{ team: 'web', session: 'api', done: 1 }],
-    }),
-  }, { USERPROFILE: HOME })
-  disk.write('/work/.teamrig.json', [JSON.stringify({ team: 'web' })])
-  disk.write('/Homes/tester/.teamrig/teams/web/config.json', ['{}'])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: STATS_PROPS })
-  await pane.press({ key: 'stats' })
-  for (const head of [
-    /^▸ New work · 1 in 7 d · 1 with no goal$/,
-    /^▸ Speed · lead time median 0\.0 d · 1 never started$/,
-    /^▸ Delays · 0 overdue$/,
-    /^▸ Waits · 0 waiting · owner decisions 0$/,
-    /^▸ Bugs · 0 active · opened 0, fixed 0 in 7 d$/,
-    /^▸ People · done in 7 d · 1 session$/,
-  ]) {
-    expect(await drawsLine(pane, head)).toBe(true)
-  }
-  const sessionKey = (keys: readonly string[]) => keys.find(key => key.startsWith('stats:session:web/api:'))
-  expect(sessionKey(buttonKeys(await pane.drawn()))).toBeUndefined()
-
-  await pane.press({ key: 'stats:people' })
-  expect(await drawsLine(pane, /^▾ People · done in 7 d · 1 session$/)).toBe(true)
-  const key = sessionKey(buttonKeys(await pane.drawn()))
-  if (key === undefined) throw new Error("no press on api's name in People")
-  await pane.press({ key })
-  expect(await drawsLine(pane, /^Scope {2}web {2}\[api ×\]$/)).toBe(true)
 })
 
 /** What `teamrig owner` prints for the acts on T1 in the tests below, by its words. */
