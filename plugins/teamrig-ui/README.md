@@ -52,7 +52,7 @@ the title. The mark is its status as `teamrig list` names it: `○` open, `◐` 
 `■` waiting, `✓` done, `✗` dropped. The meta line reads
 `Roadmap · score 6.67 · p2 · due Sat 10-17 · in progress since 11:55 IDT`: its work class and score, as
 `teamrig list` prints them (a finished task keeps its class and has no score), its priority, `pinned` on the task
-a leader pinned, `bug` or `critical bug` for a bug, the date it works to (its own due, or an earlier one of an active task that needs it,
+a leader pinned, `bug` or `critical bug` for a bug, `Feature · 2 of 5 finished` on a feature, the date it works to (its own due, or an earlier one of an active task that needs it,
 which it names: `due Wed 10-14 (from T7)`; `verify by` while verifying), since when it stands at its status
 and why, whom it holds up, then what needs a look. A verifying task's change has landed and waits for what proves it works: its
 note says what that is (`verifying since 09:10 IDT: tests pass on main`). A waiting task waits on a
@@ -66,6 +66,10 @@ Then the flags: `late 1d` (red, past its due), `new` (its owner has not touched 
 still untouched 24 hours after it was assigned) and `asked by lead` on a task not started that another
 session asked for. A task done today is one dim line, `✓ T11  Signup API`, the time it closed at the
 right edge.
+
+A feature's parts come right under it, two cells in, in each list that holds both; a part listed without its
+feature names it (`Feature T5`). A task's open subtasks follow its meta line, one dim line each, the first 5 and
+how many more. The words for the levels are the ones you set in `levels.names` (`Epic` for a feature, say).
 
 The area is taken from the session's newest `teamrig inbox read --session <id>` (its mark in
 `inbox-marks.jsonl` names the Claude Code session), or pinned with `/teamrig-ui <session>`. A tab

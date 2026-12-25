@@ -273,6 +273,12 @@ dim line counting the rest too, and leaves the heading alone with `▸` before i
 shows them again. Each heading folds by itself, the folds stay across a switch between mine and all and across a hot
 reload, and a status bar filter lists its status's tasks whether its section is folded or not.
 
+In a list that holds a feature, the feature's parts there come right under it, two cells in, as `teamrig list` groups
+them. A part in another section, which is one at another status, names its feature instead.
+
+A task's open subtasks (`teamrig subtask add`) follow its meta line, one dim line each (`○ T12.2  Write the spec`), the
+first 5, then how many more (`+3 Subtasks`). Both need a teamrig that serves interface 1.26.
+
 A task is two lines, its title and a dim meta line under it:
 
 ```text
@@ -289,6 +295,8 @@ A task is two lines, its title and a dim meta line under it:
 | `p2` | Its priority; `p0`, teamrig's own level for work done right now, goes ahead of every score |
 | `pinned` | The one task a leader above its owner pinned (`teamrig update --pin`), which tops the owner's list |
 | `bug`, `critical bug` | What the item is past a plain task (`teamrig add --type bug`, `--critical`); a task says nothing |
+| `Feature`, `2 of 5 finished` | On a feature (`teamrig add --level feature`), a task that is the whole its parts make: how many of its parts are done or dropped. The word is the level name you read (`levels.names`), `Epic` for one |
+| `Feature T5` | On a part whose feature is not in the same list: the feature it is a part of |
 | `due Sat 10-17` | The date it works to: its own due, or an earlier one of an active task that needs it, which it names (`due Wed 10-14 (from T7)`); `verify by` while verifying |
 | `in progress since 11:55 IDT` | Since when it stands at its status (a time today, else a day, on the team's clock); a verifying task's note follows, what will prove it |
 | `waiting since 14:00 IDT: decision owner, on T5 ready; the copy first` | In red: what a waiting task waits for (a decision, an approval, a task or a time, as `teamrig list` words it), a cleared one `ready`, then its note. An old `blocked` line reads as waiting, with only its note |
