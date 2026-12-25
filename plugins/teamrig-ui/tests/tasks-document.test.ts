@@ -96,6 +96,8 @@ const ROW: TaskRow = {
   answer: { verdict: 'approved', by: 'lead', at: AT, note: 'read the diff' },
   decided: { by: 'lead', at: AT, note: 'go on' },
   after: ['T3'],
+  level: null,
+  openSubtasks: [],
 }
 
 /** A ref a tracker knows as its item 12, as teamrig serves one, with `url` as the item's page. */
@@ -150,6 +152,25 @@ describe('tasksOf', () => {
 
   test('reads every optional field as null when teamrig serves it null', () => {
     expect(rowOf(BARE)).toEqual({ ...ROW, ...BARE })
+  })
+
+  test("reads a feature's level (interface 1.26), and a level it does not know as a plain task's", () => {
+    expect(rowOf({ level: 'feature' })).toEqual({ ...ROW, level: 'feature' })
+    expect(rowOf({ level: 'initiative' })).toEqual(ROW)
+  })
+
+  test('reads the open steps of a task (interface 1.25), and tells of one it cannot read', () => {
+    const step = (n: number, status: string) => ({ n, title: `step ${n}`, status, at: AT, by: 'api' })
+    expect(rowOf({ subtasks: [step(1, 'done'), step(2, 'open'), step(3, 'dropped'), step(4, 'open')] })).toEqual({
+      ...ROW,
+      openSubtasks: [
+        { n: 2, title: 'step 2' },
+        { n: 4, title: 'step 4' },
+      ],
+    })
+    expect(readOf([served({ subtasks: [{ n: 1, status: 'open' }] })]).problems).toEqual([
+      'teamrig served 1 task the pane cannot read, T7 (subtasks[0].title): update teamrig-ui',
+    ])
   })
 
   test('reads an optional field teamrig left out as null', () => {
