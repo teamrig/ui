@@ -29,3 +29,16 @@ export function workMarks(events: readonly RegisterEvent[], since: number, atWin
   }
   return marks.sort((a, b) => a.at - b.at)
 }
+
+/**
+ * The owners before the first of `events`, which run up to a window's start: `atWindowStart` holds each task as it stood
+ * after the last of them. A task none of them creates or hands on had one owner all along. One handed on among them has no
+ * known owner before that, so it marks nothing until then: naming it would take the whole history, back to its create.
+ */
+export function ownersAtStart(events: readonly RegisterEvent[], atWindowStart: ReadonlyMap<string, OwnedTask>): Map<string, OwnedTask> {
+  const owners = new Map(atWindowStart)
+  for (const event of events) {
+    if (event.type === 'create' || (event.type === 'update' && event.changes.owner !== undefined)) owners.delete(event.id)
+  }
+  return owners
+}

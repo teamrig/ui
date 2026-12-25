@@ -413,7 +413,9 @@ Each is titled by the tasks its session worked while it ran, read from the regis
 status or details it changed, from the conversation's first line until its next one began, its id bold before its
 title (each title cut to 48 characters when it worked several, in the order it first worked them). One that worked no
 task is titled by how it opened, in two lines at most: the owner's first words plain, else Claude's first reply dim,
-else `no prompt or reply`; teamrig's own wake-up prompts still read as the owner's words. Under the title, dim, its
+else `no prompt or reply`; teamrig's own wake-up prompts still read as the owner's words. With `turnLog.keepHours` past
+the 2 days of events the register's snapshot keeps, the older work is read from the archive segments, each once a
+compaction; one that cannot be read is named on the `WARN` line. Under the title, dim, its
 session, the times of its first and last lines and how many lines it holds. Until there is one it says why: no team, a
 team with no config file (teamrig writes no turn log for one), no turn log yet (teamrig writes none while the team's
 `turnLog.enabled` is off), a folder it could not read, or no conversation in the window.
@@ -778,7 +780,7 @@ One read copies at most 4 MiB (`$.fs.read` rejects a bigger file and has no rang
 is append-only, about 310 bytes an event in a working register, so `events.jsonl` reaches that near
 13,500 events unless it is rotated. A file over it is named with its size (`events.jsonl is 4.12 MiB, over the 4 MiB a pane can
 read at once`) from its stamp, never read, and the last good tasks stay drawn; a pane started then has
-none to draw. An archive segment over it, needed only when the snapshot cannot be used, is named the same way
+none to draw. An archive segment over it, needed for the tasks only when the snapshot cannot be used, is named the same way
 but fails no poll: it is never rewritten, so it is not stat-ed again until the snapshot or the tail moves, and
 the task rows still come from teamrig's documents while the work marks wait. Under it, the whole register is re-read and refolded only when a file moved, and the
 snapshot every draw reads keeps only the tasks a view can show (active, or finished in the last 8 days,
