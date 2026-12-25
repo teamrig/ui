@@ -3,9 +3,20 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { JsonRecord } from '../hooks/core/core/guards'
 import { toJsonlLine } from '../hooks/core/core/jsonl'
-import { layoutPaths, MissingSegmentError, readEvents, readWorkingSet, type LayoutFiles, type SnapshotHeader } from '../hooks/core/read/index'
+import {
+  LAYOUT_VERSION,
+  layoutPaths,
+  MissingSegmentError,
+  readEvents,
+  readRegister,
+  readWorkingSet,
+  type LayoutFiles,
+  type SnapshotHeader,
+} from '../hooks/core/read/index'
 import { snapshotHeaderRecord } from '../hooks/core/register/layout'
 import { markerRecord } from '../hooks/core/register/marker'
+import { taskLineRecord } from '../hooks/core/register/task-line'
+import type { TeamFiles } from '../hooks/places'
 import { MAX_READ_BYTES, readSegment, SegmentTooBigError, TaskRegisterSource, type RegisterPaths } from '../hooks/source'
 import { HOUR, MemoryFiles, NOW, S1, TEAM_SETTINGS, createLine, iso, statusLine } from './fixtures'
 
@@ -185,6 +196,99 @@ describe('a rotated register', () => {
     const snap = await poll(new TaskRegisterSource(files, PATHS, TEAM_SETTINGS, null))
     expect(snap?.tasks.map(task => task.id)).toEqual(['T2'])
     expect(files.reads).toEqual([PATHS.events])
+  })
+})
+
+describe('work marks older than the event window (T4081)', () => {
+  const SEGMENT_2 = LAYOUT.segment(2)
+  const SEGMENT_3 = LAYOUT.segment(3)
+  /** The web team, its turn log kept `keepHours`. */
+  const team = (keepHours: number): TeamFiles => ({
+    team: 'web',
+    dir: 'K/teams/web',
+    teamsDir: 'K/teams',
+    config: 'K/teams/web/config.json',
+    renames: 'K/teams/web/state/renames.jsonl',
+    turnLog: { dir: 'K/teams/web/state/turn-log', keepHours },
+    personHome: 'H',
+  })
+  const T4_CREATE = createLine('T4', { owner: 'po', by: 'po', at: NOW - 12 * DAY })
+  const OLDEST = statusLine('T4', 'po', NOW - 9 * DAY, 'waiting')
+  const WORKED = statusLine('T4', 'po', NOW - 60 * HOUR, 'in-progress')
+  const IN_WINDOW = statusLine('T4', 'po', NOW - 47 * HOUR, 'waiting')
+  const TAIL = toJsonlLine(markerRecord(3, iso(NOW - HOUR)))
+  const OLDER_MARK = { session: 'po', task: 'T4', at: NOW - 60 * HOUR }
+  const WINDOW_MARK = { session: 'po', task: 'T4', at: NOW - 47 * HOUR }
+
+  /** Three segments covered by a layout 5 snapshot whose window opens 2 days ago; segment 3 runs on into the window. */
+  function windowed(): MemoryFiles {
+    const files = new MemoryFiles()
+    files.write(SEGMENT, lines(T4_CREATE))
+    files.write(SEGMENT_2, lines(OLDEST))
+    files.write(SEGMENT_3, lines(WORKED, IN_WINDOW))
+    const task = readRegister(lines(T4_CREATE, OLDEST, WORKED)).state.tasks.get('T4')
+    if (task === undefined) throw new Error('T4 did not fold')
+    const head = header({ covered: 3, tasks: 1, windowFrom: iso(NOW - 2 * DAY), nextId: 'T5', at: iso(NOW - HOUR) })
+    files.write(LAYOUT.snapshot, toJsonlLine(snapshotHeaderRecord(head)) + toJsonlLine(taskLineRecord(LAYOUT_VERSION, task)) + lines(IN_WINDOW))
+    files.write(PATHS.events, TAIL)
+    return files
+  }
+  const sourceOf = (files: MemoryFiles, keepHours: number) => new TaskRegisterSource(files, PATHS, TEAM_SETTINGS, team(keepHours))
+  const segmentReads = (files: MemoryFiles) => files.reads.filter(path => [SEGMENT, SEGMENT_2, SEGMENT_3].includes(path))
+
+  test('a turn log kept past the window marks from the segments, read back only as far as the kept hours and once a compaction', async () => {
+    const files = windowed()
+    const source = sourceOf(files, 168)
+    const snap = await poll(source)
+    expect(snap?.problem).toBe(null)
+    expect(snap?.work).toEqual([OLDER_MARK, WINDOW_MARK])
+    expect(segmentReads(files)).toEqual([SEGMENT_3, SEGMENT_2])
+
+    files.write(PATHS.events, TAIL + lines(statusLine('T4', 'po', NOW - HOUR, 'in-progress')))
+    expect((await poll(source))?.work).toEqual([OLDER_MARK, WINDOW_MARK, { session: 'po', task: 'T4', at: NOW - HOUR }])
+    expect(segmentReads(files).length).toBe(2)
+  })
+
+  test('an older mark leaves once the kept hours pass it, with no segment read again', async () => {
+    const files = windowed()
+    const source = sourceOf(files, 72)
+    expect((await poll(source))?.work).toEqual([OLDER_MARK, WINDOW_MARK])
+    const reads = segmentReads(files).length
+    files.write(PATHS.events, TAIL + lines(T3_CREATE))
+    const later = await source.poll({ claudeSession: S1, pinned: 'po', now: NOW + 13 * HOUR })
+    expect(later?.work).toEqual([WINDOW_MARK])
+    expect(segmentReads(files).length).toBe(reads)
+  })
+
+  test('a turn log kept within the window reads no segment', async () => {
+    const files = windowed()
+    expect((await poll(sourceOf(files, 48)))?.work).toEqual([WINDOW_MARK])
+    expect(segmentReads(files)).toEqual([])
+  })
+
+  test("a missing segment is named, keeps the other marks and the poll, and is read at the register's next change", async () => {
+    const files = windowed()
+    files.remove(SEGMENT_3)
+    const source = sourceOf(files, 168)
+    const snap = await poll(source)
+    expect(snap?.work).toEqual([WINDOW_MARK])
+    expect(snap?.problem).toBe(`work marks before ${iso(NOW - 2 * DAY)} are not all drawn: events-000003.jsonl is missing`)
+
+    files.write(SEGMENT_3, lines(WORKED, IN_WINDOW))
+    files.write(PATHS.events, TAIL + lines(T3_CREATE))
+    const healed = await poll(source)
+    expect(healed?.work).toEqual([OLDER_MARK, WINDOW_MARK])
+    expect(healed?.problem).toBe(null)
+  })
+
+  test('a segment too big to read is named with its size, the marks of the newer ones kept', async () => {
+    const files = windowed()
+    files.write(SEGMENT_2, ' '.repeat(MAX_READ_BYTES + 2 ** 19))
+    const snap = await poll(sourceOf(files, 168))
+    expect(snap?.work).toEqual([OLDER_MARK, WINDOW_MARK])
+    expect(snap?.problem).toBe(
+      `work marks before ${iso(NOW - 2 * DAY)} are not all drawn: events-000002.jsonl is 4.50 MiB, over the 4 MiB a pane can read at once`,
+    )
   })
 })
 

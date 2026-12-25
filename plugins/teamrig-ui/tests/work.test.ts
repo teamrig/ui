@@ -1,12 +1,34 @@
 import { describe, expect, test } from 'claude-code/testing'
 import { readEvents } from '../hooks/core/read/index'
-import { workMarks } from '../hooks/work'
+import { ownersAtStart, workMarks } from '../hooks/work'
 import { HOUR, NOW, createLine, statusLine, updateLine } from './fixtures'
 
 /** The marks teamrig's reader finds in `lines` from `since` on. */
 function marksOf(lines: readonly string[], since = 0) {
   return workMarks(readEvents(lines.join('\n')).events, since)
 }
+
+describe('ownersAtStart', () => {
+  test('a task no earlier event creates or hands on keeps its owner; one handed on among them marks only from its handoff (T4081)', () => {
+    const { events } = readEvents(
+      [
+        statusLine('T1', 'api', NOW, 'in-progress'),
+        statusLine('T2', 'api', NOW + HOUR, 'in-progress'),
+        updateLine('T2', 'api', NOW + 2 * HOUR, { owner: 'ui' }),
+        statusLine('T2', 'ui', NOW + 3 * HOUR, 'waiting'),
+        createLine('T3', { owner: 'ui', by: 'lead', at: NOW + 4 * HOUR }),
+      ].join('\n'),
+    )
+    const atWindowStart = new Map(['T1', 'T2', 'T3'].map(id => [id, { owner: id === 'T1' ? 'api' : 'ui' }]))
+    const owners = ownersAtStart(events, atWindowStart)
+    expect([...owners]).toEqual([['T1', { owner: 'api' }]])
+    expect(atWindowStart.size).toBe(3)
+    expect(workMarks(events, 0, owners)).toEqual([
+      { session: 'api', task: 'T1', at: NOW },
+      { session: 'ui', task: 'T2', at: NOW + 3 * HOUR },
+    ])
+  })
+})
 
 describe('workMarks', () => {
   test('a create marks nothing, not even for the session that made the task its own', () => {
