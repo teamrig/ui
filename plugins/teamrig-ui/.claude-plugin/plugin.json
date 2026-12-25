@@ -1,6 +1,6 @@
 {
   "name": "teamrig-ui",
-  "version": "0.90.0",
+  "version": "0.91.0",
   "description": "Docks this session's tasks from the team's task register, and its git changes, on the right of Claude Code's fullscreen UI, live",
   "author": {
     "name": "GeneralA6"

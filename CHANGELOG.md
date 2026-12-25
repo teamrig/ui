@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.91.0](https://github.com/teamrig/ui/compare/teamrig-ui-v0.90.0...teamrig-ui-v0.91.0) (2026-12-25)
+
+
+### Features
+
+* **pane:** a press on the Overview tab's window line picks it, and the leaders' approvals open from their folded row (T5682) ([09a1851](https://github.com/teamrig/ui/commit/09a18519eae94c0989ef46eb571a3decaec19c25))
+* **pane:** an Overview source reads the decisions while its tab shows, cut to since the meeting, 24 h or 7 d (T5682) ([8db3289](https://github.com/teamrig/ui/commit/8db32894a23962653327ffdcec9d72241efe646f))
+* **pane:** an Overview tab, first in the switch on z, lists the owner's decisions and the leaders' calls in the window (T5682) ([a7e9d75](https://github.com/teamrig/ui/commit/a7e9d7576d75094c6152be4a9bbea44a4cdc1571))
+* **pane:** read teamrig's decisions document into the rows an Overview view draws (T5682) ([7057ad5](https://github.com/teamrig/ui/commit/7057ad541b6d61899935837a03e2e6b4528bddf1))
+* **scripts:** the core sync also copies teamrig's last-typed record format, a second read entry beside the register read (T5126) ([24c279d](https://github.com/teamrig/ui/commit/24c279dcc2b158194fa2019e65c107b0e27c15da))
+* **teams:** the Teams tab names a config role the pane has no words for by its key (T6941) ([d30de03](https://github.com/teamrig/ui/commit/d30de0379bd23e122ad0b5076e00f0e33d6ae592))
+
+
+### Bug Fixes
+
+* **ci:** pre-push leaves the plugin tests to CI (T7604) ([b6af87d](https://github.com/teamrig/ui/commit/b6af87db5260a88ed5c6dbffb2a8c5ed870a0cb6))
+* **config-document:** read the ranking settings under priorities, and under focus from an older teamrig ([369dde0](https://github.com/teamrig/ui/commit/369dde0f07d087a1686853e0166d24136e638819))
+* **document-source:** bind a tab whose session is recorded after the first read ([0d737c7](https://github.com/teamrig/ui/commit/0d737c747dba67ff68144c565f2f6b9beb7a973b))
+* **pane:** the guide skill's description stays at 30 words with Overview named (T5682) ([5727592](https://github.com/teamrig/ui/commit/57275927f62564acd2b0212739f44041cf31112b))
+* **source:** a segment over 4 MiB names a problem instead of failing every poll (T6654) ([074c87e](https://github.com/teamrig/ui/commit/074c87e15be1fb61aebe862ea63832656dcd6544))
+* **source:** say a problem two parts share once ([77adc3c](https://github.com/teamrig/ui/commit/77adc3c4252fbfeae1934a8b4b2d01430337081e))
+
 ## [0.90.0](https://github.com/teamrig/teamrig-pane/compare/teamrig-ui-v0.89.0...teamrig-ui-v0.90.0) (2026-12-05)
 
 
