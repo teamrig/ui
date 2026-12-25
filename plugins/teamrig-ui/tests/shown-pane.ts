@@ -23,6 +23,7 @@ import { LiveStats } from '../hooks/stats-source'
 import type { ViewLives } from '../hooks/steps'
 import { LiveTeam } from '../hooks/team-source'
 import { TeamWeeks } from '../hooks/team-weeks'
+import { LiveLog, TurnLogReader } from '../hooks/turn-log'
 import { fixedCli } from '../hooks/teamrig-cli'
 import type { JsonRecord } from '../hooks/read-document'
 import type { PaneSize, Snapshot } from '../types'
@@ -43,8 +44,8 @@ export const CONFIG = `${TEAM}/config.json`
 export const MARKS = `${TEAM}/state/inbox-marks.jsonl`
 export const INBOX = `${TEAM}/state/inbox/po.md`
 const WEB_TEAM = { team: { id: 'web' }, sessions: ['lead', 'po', 'security'], roles: { lead: 'lead' } }
-/** The readers no spec here needs yet: those of every view that reads on its own but the Teams and Stats tabs'. */
-const NO_READERS: Omit<ViewLives, 'teaming' | 'tallying'> = { sizer: null, tracked: null, logging: null, scheduling: null, replying: null, overviewing: null }
+/** The readers no spec here needs yet: those of every view that reads on its own but the Log view and the Teams and Stats tabs. */
+const NO_READERS: Omit<ViewLives, 'logging' | 'teaming' | 'tallying'> = { sizer: null, tracked: null, scheduling: null, replying: null, overviewing: null }
 
 /** The docked pane's columns and rows, and the machine's zone: UTC, so every time prints the same on each host. */
 type ShownOptions = {
@@ -81,7 +82,7 @@ export type ShownPane = {
   enter(words: string): Promise<void>
   /** Draws the pane `columns` wide from now on, and `rows` tall when given, as a dock the person drags. */
   resize(columns: number, rows?: number): void
-  /** Moves the clock on by `ms` and reads the register again, as the pane's poll does. */
+  /** Moves the clock on by `ms` and reads the register again, then what the Log view shows, as the pane's polls do. */
   poll(ms: number): Promise<void>
 }
 
@@ -144,6 +145,25 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     savePin: () => Promise.resolve(),
   })
   await live.refresh()
+  const turnLog = places.team.turnLog
+  const logging =
+    turnLog === null
+      ? null
+      : new LiveLog({
+          reader: new TurnLogReader(files, turnLog),
+          now: () => Promise.resolve(now),
+          isShown: async () => (await store.read('view')) === 'log' && (await store.read('size')) !== 'minimized',
+          shownPage: async () => {
+            const page = await store.read('logPage')
+            return page === null ? null : { session: page.session, claude: page.claude }
+          },
+          publishList: async list => {
+            await store.update('logList', () => list)
+          },
+          publishPage: async page => {
+            await store.update('logPage', () => page)
+          },
+        })
   const weeks = new TeamWeeks(files, places.team.teamsDir, disk.folders, places.team.personHome)
   const teaming = new LiveTeam(places.team.team, {
     sessions: () => documents.sessionsRead,
@@ -195,8 +215,8 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     focus: () => Promise.resolve(),
     detailOf: task => details.load(task),
     readFile: file => refFiles.read(file),
-    lives: { ...NO_READERS, teaming, tallying },
-    logging: null,
+    lives: { ...NO_READERS, logging, teaming, tallying },
+    logging,
     diffing: null,
     pinning: null,
     scheduling: null,
@@ -233,6 +253,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     poll: async ms => {
       now += ms
       await live.refresh()
+      await logging?.poll()
     },
   }
 }

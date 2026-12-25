@@ -1659,134 +1659,6 @@ async function startWithLogs(on: On, withConfig = true) {
   return started
 }
 
-test('the Log view lists each conversation of its kept hours, the newest last line first, each titled by how it opened', async ($, on) => {
-  const { clock, disk } = await startWithLogs(on)
-  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-
-  await pane.press({ key: 'log' })
-  expect(await pane.find({ text: /Ship the team register/ })).toBeUndefined()
-  const conversations = async () => buttonKeys(await pane.drawn()).filter(key => key.startsWith('log:conv:'))
-  expect(await conversations()).toEqual(['log:conv:api:c-1', 'log:conv:lead:c-1'])
-  expect(await drawnLines(pane)).toContain('Ship the log view')
-  expect(await drawnLines(pane)).toContain('Plan the week')
-
-  // A new prompt moves its session up on the next poll; Tasks leaves the Log view, and as the session has no area,
-  // all shows its team's tasks again.
-  disk.write(`${WEB_LOG}/lead/2026-10-13T13.jsonl`, [turnLine(50, 'prompt', 'Plan the week'), turnLine(1, 'prompt', 'Review the plan')])
-  await clock.advance(POLL_MS)
-  expect(await conversations()).toEqual(['log:conv:lead:c-1', 'log:conv:api:c-1'])
-  expect(await drawnLines(pane)).toContain('lead · 13:10 UTC–13:59 UTC · 2 lines')
-  await pane.press({ key: 'tasks' })
-  expect(await drawnLines(pane)).not.toContain('lead · 13:10 UTC–13:59 UTC · 2 lines')
-  await pane.press({ key: 'all' })
-  expect(await pane.find({ text: /Ship the team register/ })).toBeDefined()
-})
-
-test('a press on a conversation opens its page: its title, its lines oldest first, under back, kept current; back returns to the list', async ($, on) => {
-  const { clock, disk } = await startWithLogs(on)
-  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-
-  await pane.press({ key: 'log' })
-  await pane.press({ key: 'log:conv:api:c-1' })
-  expect(buttonKeys(await pane.drawn())).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'back'])
-  expect(await pane.find({ text: /^lead · /m })).toBeUndefined()
-  // Under back, the trail says where the page is, as a task's page does, and its row is cut at its end.
-  expect(await drawnLines(pane)).toContain('Conversations › Ship the log view')
-  expect(await pane.find({ type: 'Text', text: 'Conversations › Ship the log view' })).toMatchObject({ props: { wrap: 'truncate-end' } })
-  expect(await drawnLines(pane)).toContain('api · last 2 h · 3 lines, the newest last')
-  const lines = async () => (await drawnLines(pane)).filter(line => /^(owner|Claude) · |^── |^Ship|^Next/.test(line))
-  expect(await lines()).toEqual([
-    'Ship the log view',
-    'owner · 13:20 UTC',
-    'Ship the log view',
-    'Claude · 13:21 UTC',
-    'Shipped it',
-    '── 13:22 UTC · context cleared (/clear) ──',
-  ])
-
-  disk.write(`${WEB_LOG}/api/2026-10-13T13.jsonl`, [
-    turnLine(40, 'prompt', 'Ship the log view'),
-    turnLine(39, 'reply', 'Shipped it'),
-    turnLine(38, 'clear', 'context cleared (/clear)'),
-    turnLine(2, 'prompt', 'Next step'),
-  ])
-  await clock.advance(POLL_MS)
-  expect((await lines()).at(-1)).toBe('Next step')
-
-  await pane.press({ key: 'back' })
-  // The list draws the Find field again (s: Find before it), the page none.
-  expect(buttonKeys(await pane.drawn())).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'find-key', 'log:conv:api:c-1', 'log:conv:lead:c-1'])
-
-  // Log from a page shows the list too, and inline the list shows alone.
-  await pane.press({ key: 'log:conv:api:c-1' })
-  await pane.press({ key: 'log' })
-  expect(await pane.find({ text: /^lead · /m })).toBeDefined()
-  await pane.press({ key: 'log:conv:api:c-1' })
-  await pane.redraw({ ...PANE_PROPS, placement: 'inline', scroll: { offset: 0, bodyRows: 10 } })
-  expect(await pane.find({ text: /^lead · /m })).toBeDefined()
-})
-
-test("the Log view's Find field draws the conversations it names; Enter on one opens its page, and back shows the search again", async ($, on) => {
-  await startWithLogs(on)
-  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-  const results = async () => buttonKeys(await pane.drawn()).filter(key => key.startsWith('log-search:'))
-
-  await pane.press({ key: 'log' })
-  expect(keyedProps(await pane.drawn(), 'find')).toMatchObject({ placeholder: 'task, title, session…', value: '' })
-  await pane.input({ key: 'find', text: 'api', kind: 'change' })
-  // The count, then the one conversation it names; the list's rows are not drawn.
-  expect(await drawsLine(pane, /^1 conversation matches$/)).toBe(true)
-  expect(await drawsLine(pane, /^Ship the log view$/)).toBe(true)
-  expect(await drawsLine(pane, /^Plan the week$/)).toBe(false)
-  expect(await results()).toEqual(['log-search:api:c-1'])
-  expect(keyedProps(await pane.drawn(), 'find')).toMatchObject({ submitLabel: 'open' })
-
-  // Enter on the one match opens its page, which draws no field.
-  await pane.input({ key: 'find', text: 'api' })
-  expect(await drawnLines(pane)).toContain('api · last 2 h · 3 lines, the newest last')
-  expect(buttonKeys(await pane.drawn())).toContain('back')
-  expect(drawnField(await pane.drawn())).toBe(null)
-  // Back shows the search again, in a fresh field holding its words.
-  await pane.press({ key: 'back' })
-  expect(await drawsLine(pane, /^1 conversation matches$/)).toBe(true)
-  expect(drawnField(await pane.drawn())).toEqual({ key: 'find:1', value: 'api' })
-
-  // Words both conversations hold: Enter moves the ring to the results and opens no page.
-  await pane.input({ key: 'find:1', text: 'the', kind: 'change' })
-  expect(await drawsLine(pane, /^2 conversations match$/)).toBe(true)
-  expect(await results()).toEqual(['log-search:api:c-1', 'log-search:lead:c-1'])
-  expect(keyedProps(await pane.drawn(), 'find:1')).toMatchObject({ submitLabel: 'to the results' })
-  await pane.input({ key: 'find:1', text: 'the' })
-  expect(buttonKeys(await pane.drawn())).not.toContain('back')
-  // A press on a result opens its page.
-  await pane.press({ key: 'log-search:lead:c-1' })
-  expect(await drawnLines(pane)).toContain('lead · last 2 h · 2 lines, the newest last')
-
-  // Another view and back to Log: the list, the search gone.
-  await pane.press({ key: 'tasks' })
-  await pane.press({ key: 'log' })
-  expect(await drawsLine(pane, /match/)).toBe(false)
-  expect(await drawnLines(pane)).toContain('Plan the week')
-})
-
-test("the Log view titles a conversation by the task its session worked while it ran, from the register's events", async ($, on) => {
-  const { disk } = await startWithLogs(on)
-  disk.write('/Homes/tester/.teamrig/teams/web/state/events.jsonl', [
-    createLine('T8', { owner: 'lead', by: 'lead', at: NOW - HOUR, title: 'Plan the week ahead' }),
-    statusLine('T8', 'lead', NOW - 45 * 60_000, 'in-progress'),
-  ])
-  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-
-  await pane.press({ key: 'log' })
-  expect(await drawnLines(pane)).toContain('T8 Plan the week ahead')
-  expect(await drawnLines(pane)).not.toContain('Plan the week')
-  expect(await drawnLines(pane)).toContain('Ship the log view')
-})
-
 test('the Log view says so when the team has no config file, reading no turn log: teamrig writes it none', async ($, on) => {
   const { disk } = await startWithLogs(on, false)
   await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
@@ -1797,7 +1669,7 @@ test('the Log view says so when the team has no config file, reading no turn log
   expect(disk.reads.filter(path => path.includes('/turn-log/'))).toEqual([])
 })
 
-test('the Log view reads no turn log while another view shows, and reads what moved when it shows again', async ($, on) => {
+test('the Log view reads no turn log while another view shows, and reads what moved when it shows again; a page\'s trail is cut at its end, and inline shows the list alone', async ($, on) => {
   const { clock, disk } = await startWithLogs(on)
   await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
@@ -1813,6 +1685,13 @@ test('the Log view reads no turn log while another view shows, and reads what mo
   await pane.press({ key: 'log' })
   expect(logReads()).toEqual([`${WEB_LOG}/api/2026-10-13T13.jsonl`])
   expect(await drawnLines(pane)).toContain('Unseen yet')
+
+  // What only the engine shows of a conversation's page: its trail is cut at its end, and inline the list shows alone.
+  await pane.press({ key: 'log:conv:api:c-1' })
+  expect(await pane.find({ text: /^lead · /m })).toBeUndefined()
+  expect(await pane.find({ type: 'Text', text: 'Conversations › Unseen yet' })).toMatchObject({ props: { wrap: 'truncate-end' } })
+  await pane.redraw({ ...PANE_PROPS, placement: 'inline', scroll: { offset: 0, bodyRows: 10 } })
+  expect(await pane.find({ text: /^lead · /m })).toBeDefined()
 })
 
 const TEAMS = '/Homes/tester/.teamrig/teams'
