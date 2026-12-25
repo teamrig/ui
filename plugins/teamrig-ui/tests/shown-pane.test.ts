@@ -1,10 +1,11 @@
 // What the pane says of a register's files, read without mounting the plugin (shown-pane.ts).
 import { expect, test } from 'claude-code/testing'
+import { LABEL_CELLS } from '../hooks/card'
 import { EVENT_VERSION } from '../hooks/core/read/index'
 import { POLL_MS } from '../hooks/refresher'
 import { cells } from '../hooks/width'
-import { HOUR, NOW, S1, createLine, iso, markLine, statusLine, updateLine, waitingLine, type MemoryFiles } from './fixtures'
-import { EVENTS, INBOX, MARKS, showPane, webFiles, type ShownPane } from './shown-pane'
+import { HOUR, NOW, S1, createLine, iso, markLine, statusLine, updateLine, verifyingLine, waitingLine, type MemoryFiles } from './fixtures'
+import { CONFIG, EVENTS, INBOX, MARKS, showPane, webFiles, type ShownPane } from './shown-pane'
 
 /** The columns a pane as wide as the docked one of pane.test.ts leaves its rows. */
 const COLUMNS = 48
@@ -316,4 +317,149 @@ test("the switch's Inbox button alone counts the unread lines and opens the view
   await pane.press('tasks')
   await pane.poll(POLL_MS)
   expect(await pane.stop('inbox')).toContain('Inbox (2)')
+})
+
+/** A card row's first line under its task: the guide, the label padded to the value column, the value. */
+const cardLine = (label: string, value: string) => `    │ ${label.padEnd(LABEL_CELLS)}${value}`
+/** A card value's further line: the guide, then blank up to the value column. */
+const cardUnder = (value: string) => cardLine('', value)
+
+/** The rows of the card open under the title line `title`: every drawn line from it on that holds the card's guide. */
+async function cardUnderTitle(pane: ShownPane, title: string): Promise<string[]> {
+  const lines = await pane.lines()
+  const first = lines.indexOf(title) + 1
+  if (first === 0) return []
+  const rows = lines.slice(first)
+  const end = rows.findIndex(line => !line.startsWith('    │ '))
+  return end === -1 ? rows : rows.slice(0, end)
+}
+
+/** The row of mode buttons, and the row under it. */
+async function modeRows(pane: ShownPane): Promise<string[]> {
+  const lines = await pane.lines()
+  const first = lines.findIndex(line => line.startsWith('[ mine ]'))
+  return lines.slice(first, first + 2)
+}
+
+test('pressing a task opens its card in place of its meta line, the ask quoted from the inbox and the roadmap; pressing again closes it', async () => {
+  const files = filesOf([
+    createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Ship the task pane', ref: '~/team-notes/board/inbox/po.md:4; docs/ROADMAP.md:2', goals: ['G10.1g'] }),
+  ])
+  files.write(INBOX, ['line one', 'line two', 'line three', '- 2026-10-13 12:40 lead: ship the pane with details'].join('\n'))
+  files.write('/docs/ROADMAP.md', ['## G10', '  - [ ] G10.1g **Fix the formula** with `analytics`'].join('\n'))
+  const pane = await showPane(files, WIDE)
+  const collapsed = /^○ T1  Ship the task pane\n {6}Improvements · score \S+ · p3 · new · asked by owner$/m
+  expect(await drawnBy(pane)).toMatch(collapsed)
+  expect(await drawnBy(pane)).not.toMatch(/ship the pane with details/)
+
+  await pane.press('next:T1')
+  expect(await drawnBy(pane)).not.toMatch(/new · asked by owner/)
+  expect(await cardUnderTitle(pane, '○ T1  Ship the task pane')).toEqual([
+    cardLine('Description', '2026-10-13 12:40 lead: ship the pane with details'),
+    cardUnder('G10.1g Fix the formula with analytics'),
+    cardLine('Status', 'not started since 13:00 UTC by lead'),
+    cardLine('Owner', 'po'),
+    cardLine('Lead', 'lead'),
+    cardLine('Priority', '3'),
+    cardLine('Class', 'Improvements'),
+    cardLine('Score', '3.33'),
+    cardLine('Planned', 'this week'),
+    cardLine('Goal', 'G10.1g'),
+    cardLine('Origin', 'Asked by owner, added by lead 13:00 UTC'),
+    cardLine('Reference', 'inbox/po.md'),
+    cardUnder('docs/ROADMAP.md'),
+  ])
+  // Each reference file is a press, after the task's own.
+  const keys = await pane.keys()
+  expect(keys.slice(keys.indexOf('next:T1')).map(key => key.split(':').slice(0, 2).join(':'))).toEqual(['next:T1', 'goto:file', 'goto:file'])
+
+  await pane.press('next:T1')
+  expect(await drawnBy(pane)).not.toMatch(/│ Status|ship the pane with details/)
+  expect(await drawnBy(pane)).toMatch(collapsed)
+})
+
+test("an open card shows its priority as a number, never the team config's name for it, with its week, goals, note and evidence", async () => {
+  const files = filesOf([
+    createLine('T7', { owner: 'web', by: 'lead', at: NOW - HOUR, priority: 2, title: 'Ship the team register', goals: ['G10.2', 'G15'] }),
+    statusLine('T7', 'web', NOW - HOUR / 2, 'in-progress', 'details drawn', 'abc1234'),
+  ])
+  files.write(CONFIG, JSON.stringify({ register: { priorities: [{ id: 2, name: 'correctness' }] } }))
+  const pane = await showPane(files, WIDE)
+  await pane.press('all')
+  expect(await drawnBy(pane)).toMatch(/^◐ T7  Ship the team register\n {6}Improvements · score \S+ · p2 · in progress since 13:30 UTC$/m)
+  expect(await drawnBy(pane)).not.toMatch(/correctness/)
+
+  await pane.press('web:T7')
+  expect(await cardUnderTitle(pane, '◐ T7  Ship the team register')).toEqual([
+    cardLine('Status', 'in progress since 13:30 UTC by web'),
+    cardLine('Note', 'details drawn'),
+    cardLine('Owner', 'web'),
+    cardLine('Priority', '2'),
+    cardLine('Class', 'Improvements'),
+    cardLine('Score', '23.33'),
+    cardLine('Planned', 'this week'),
+    cardLine('Goal', 'G10.2'),
+    cardUnder('G15'),
+    cardLine('Origin', 'Asked by owner, added by lead 13:00 UTC'),
+    cardLine('Reference', 'docs/x.md'),
+    cardLine('Evidence', 'abc1234'),
+  ])
+  expect(await drawnBy(pane)).not.toMatch(/correctness/)
+})
+
+test('an open waiting card says since when it waits, its note on a row of its own; close cards (c) closes every card', async () => {
+  const pane = await showPane(webFiles(), WIDE)
+  await pane.press('all')
+  expect(await drawnBy(pane)).not.toMatch(/close cards/)
+  expect(await drawnBy(pane)).toMatch(/waiting since 14:00 UTC: needs owner paste/)
+
+  await pane.press('security:T2')
+  await pane.press('po:T1')
+  expect(await drawnBy(pane)).toMatch(/^ {4}│ Status {7}waiting since 14:00 UTC by security\n {4}│ Note {9}needs owner paste\n/m)
+  expect(await drawnBy(pane)).not.toMatch(/waiting since 14:00 UTC: needs owner paste/)
+  expect((await drawnBy(pane)).match(/│ Status/g)).toHaveLength(2)
+  expect(await pane.hotkey('close-cards')).toBe('c')
+
+  await pane.press('close-cards')
+  expect(await drawnBy(pane)).not.toMatch(/│ (Status|From)/)
+  expect(await drawnBy(pane)).toMatch(/waiting since 14:00 UTC: needs owner paste/)
+  expect(await drawnBy(pane)).not.toMatch(/close cards/)
+})
+
+test('the mode row draws its groups (the modes, the Done page, close cards, keys) a dim · between two on a row, none at a wrap', async () => {
+  const pane = await showPane(webFiles(), WIDE)
+  await pane.press('all')
+  expect(await modeRows(pane)).toEqual(['[ mine ] [ all ] · [ done › ] · k: keys', ''])
+  const dots = (await pane.runs()).filter(run => run.text === '·')
+  expect(dots.map(run => run.dim)).toEqual([true, true])
+
+  await pane.press('security:T2')
+  expect(await modeRows(pane)).toEqual(['[ mine ] [ all ] · [ done › ] · [ close cards ] · k: keys', ''])
+  // `[ mine ] [ all ] · [ done › ] · [ close cards ]` takes 47 of the 48 columns: `· k: keys` would run past them, so keys
+  // starts the next row, with no `·` before it.
+  pane.resize(50)
+  expect(await modeRows(pane)).toEqual(['[ mine ] [ all ] · [ done › ] · [ close cards ]', 'k: keys'])
+})
+
+test('an open card draws each address its ref, note, proof and evidence hold as one link, the issue a GitHub task came from first', async () => {
+  const pane = await showPane(
+    filesOf([
+      createLine('T1', { owner: 'po', by: 'github', at: NOW - HOUR, source: 'github', ref: 'gh:acme/app#12', title: 'Fix the sign-in' }),
+      verifyingLine('T1', 'po', NOW, 'run https://ci.example/run/9 passes', 'review https://example.com/pr/7, then https://example.com/pr/7.', 'https://ci.example/run/9'),
+    ]),
+    WIDE,
+  )
+  const links = async () => (await pane.runs()).filter(run => run.href !== null).map(run => [run.href, run.text])
+  expect(await links()).toEqual([])
+
+  await pane.press('verifying:T1')
+  // Each link's text is its address, whole in a pane this wide.
+  expect(await links()).toEqual([
+    ['https://github.com/acme/app/issues/12', 'https://github.com/acme/app/issues/12'],
+    ['https://example.com/pr/7', 'https://example.com/pr/7'],
+    ['https://ci.example/run/9', 'https://ci.example/run/9'],
+  ])
+  // A note's and a proof's words stay plain text, the addresses they hold among them; the proof in green.
+  expect(await drawnBy(pane)).toMatch(/│ Note {9}review https:\/\/example\.com\/pr\/7, then/)
+  expect((await pane.runs()).find(run => run.text === 'run https://ci.example/run/9 passes')).toMatchObject({ tone: 'success' })
 })
