@@ -83,7 +83,7 @@ function files(texts: Readonly<Record<string, string>>): { readonly readFile: Re
   }
 }
 
-const NO_READERS: ViewLives = { sizer: null, tracked: null, logging: null, teaming: null, scheduling: null, tallying: null, replying: null, overviewing: null }
+const NO_READERS: ViewLives = { sizer: null, tracked: null, logging: null, teaming: null, scheduling: null, tallying: null, replying: null, overviewing: null, queueing: null }
 
 describe('toggleCard', () => {
   test("a press on a closed card opens it over what its task's refs point at", async () => {
@@ -356,43 +356,59 @@ describe('fold', () => {
 
   test("in the Meetings view, a meeting's card opens, and closes on a second press", async () => {
     const store = from({ view: 'meetings' })
-    await fold(store, 'meet:1', 'meetings', LIST)
+    await fold(store, 'meet:1', 'meetings', LIST, NO_READERS)
     expect(store.state.meetingsOpen).toEqual(['meet:1'])
-    await fold(store, 'meet:1', 'meetings', LIST)
+    await fold(store, 'meet:1', 'meetings', LIST, NO_READERS)
     expect(store.state.meetingsOpen).toEqual([])
+  })
+
+  test("in the Queue view, a step's card opens and its log is read at once", async () => {
+    const store = from({ view: 'queue' })
+    const openAtRead: (readonly string[])[] = []
+    const lives: ViewLives = {
+      ...NO_READERS,
+      queueing: {
+        refresh: async () => {
+          openAtRead.push(store.state.queueOpen)
+        },
+      },
+    }
+    await fold(store, 'queue:q-build', 'queue', LIST, lives)
+    await fold(store, 'queue:q-build', 'queue', LIST, lives)
+    expect(openAtRead).toEqual([['queue:q-build'], []])
   })
 
   test("on the Overview tab, the leaders' approvals open, and close on a second press", async () => {
     const store = from({ view: 'overview' })
-    await fold(store, 'overview:approvals', 'overview', LIST)
+    await fold(store, 'overview:approvals', 'overview', LIST, NO_READERS)
     expect(store.state.overviewToggled).toEqual(['overview:approvals'])
-    await fold(store, 'overview:approvals', 'overview', LIST)
+    await fold(store, 'overview:approvals', 'overview', LIST, NO_READERS)
     expect(store.state.overviewToggled).toEqual([])
   })
 
   test('on the Stats tab, a section is toggled and no other list', async () => {
     const store = from({ view: 'stats' })
-    await fold(store, 'stats:health', 'stats', LIST)
+    await fold(store, 'stats:health', 'stats', LIST, NO_READERS)
     expect(store.state).toEqual({ ...INITIAL_STATE, view: 'stats', statsToggled: ['stats:health'] })
   })
 
   test("in the Tasks view's list, a heading's tasks fold away beside the headings folded before", async () => {
     const store = from({ tasksFolded: ['owner:po'] })
-    await fold(store, 'owner:etl', 'tasks', LIST)
+    await fold(store, 'owner:etl', 'tasks', LIST, NO_READERS)
     expect(store.state.tasksFolded).toEqual(['owner:po', 'owner:etl'])
     expect(store.state.doneToggled).toEqual(INITIAL_STATE.doneToggled)
   })
 
   test('on the Done page, a day or group is toggled, the list headings left as they are', async () => {
     const store = from({ tasksFolded: ['owner:po'] })
-    await fold(store, 'done:day', 'tasks', DONE)
+    await fold(store, 'done:day', 'tasks', DONE, NO_READERS)
     expect(store.state.doneToggled).toEqual(['done:day'])
     expect(store.state.tasksFolded).toEqual(['owner:po'])
   })
 
   test('in any other view, a Teams tab key is toggled', async () => {
     const store = from({ view: 'team', teamToggled: ['acme'] })
-    await fold(store, 'acme', 'team', LIST)
+    await fold(store, 'acme', 'team', LIST, NO_READERS)
     expect(store.state.teamToggled).toEqual([])
     expect(store.state.meetingsOpen).toEqual(INITIAL_STATE.meetingsOpen)
   })

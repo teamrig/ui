@@ -127,7 +127,7 @@ const modeItems = (head: Head): HeadItem[] => itemsOf(packedOf(groupOf(head, 'co
 /** A row's cells as drawn: its items and the gap between two. */
 const rowCells = (row: readonly HeadItem[], gap: number): number => row.reduce((sum, item) => sum + itemCells(item), 0) + gap * (row.length - 1)
 
-const VIEW_KEYS = ['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies']
+const VIEW_KEYS = ['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'queue']
 const dimWords = (key: string, text: string): HeadItem => ({ kind: 'words', key, text, tone: 'dim', cut: false })
 const boldWords = (key: string, text: string): HeadItem => ({ kind: 'words', key, text, tone: 'bold', cut: false })
 
@@ -176,6 +176,7 @@ describe('the switch', () => {
       'Meetings',
       STATS_LABEL,
       'Replies',
+      'Queue',
     ])
     expect(items.map(item => (item.kind === 'button' ? item.look : null))).toEqual(VIEW_KEYS.map(view => (view === 'tasks' ? 'primary' : 'secondary')))
   })

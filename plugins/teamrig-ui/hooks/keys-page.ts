@@ -33,6 +33,7 @@ export const KEY_GROUPS: readonly KeyGroup[] = [
       { key: 'j', what: 'Meetings' },
       { key: 'r', what: 'Stats' },
       { key: 'x', what: 'Replies' },
+      { key: '9', what: 'Queue' },
     ],
   },
   {

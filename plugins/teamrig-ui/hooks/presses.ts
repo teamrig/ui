@@ -171,13 +171,17 @@ export async function closeStatsFrom(store: PaneStore, lives: ViewLives): Promis
 
 /**
  * A press on a heading that opens or closes what is under it, by what the pane shows: a meeting's card in the
- * Meetings view, a Stats tab section, the Overview tab's folded approvals, a Done page's day or group (`place` the Tasks view's place), a Tasks view
+ * Meetings view, a step's card in the Queue view (its log then read at once), a Stats tab section, the Overview tab's folded approvals, a Done page's day or group (`place` the Tasks view's place), a Tasks view
  * heading's tasks, else a Teams tab key.
  */
-export async function fold(store: PaneStore, key: string, shown: PaneView, place: Place): Promise<void> {
+export async function fold(store: PaneStore, key: string, shown: PaneView, place: Place, lives: ViewLives): Promise<void> {
   switch (shown) {
     case 'meetings':
       await store.update('meetingsOpen', opened => toggledWith(opened, key))
+      return
+    case 'queue':
+      await store.update('queueOpen', opened => toggledWith(opened, key))
+      await lives.queueing?.refresh()
       return
     case 'stats':
       await store.update('statsToggled', toggled => toggledWith(toggled, key))

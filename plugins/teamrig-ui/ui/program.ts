@@ -125,7 +125,7 @@ export const NO_TEAM_FRONT: Front = {
   ports: {
     detailOf: task => Promise.resolve({ ref: task.ref, quotes: [], goals: [] }),
     readFile: () => Promise.resolve({ kind: 'missing', tried: [] }),
-    lives: { sizer: null, tracked: null, logging: null, teaming: null, scheduling: null, tallying: null, replying: null, overviewing: null },
+    lives: { sizer: null, tracked: null, logging: null, teaming: null, scheduling: null, tallying: null, replying: null, overviewing: null, queueing: null },
     logging: null,
     diffing: null,
     pinning: null,

@@ -481,10 +481,10 @@ export type RequirementProblem =
  * What the pane's body shows, picked with the switch over it: the owner's decisions and the leaders' calls
  * (hooks/overview-source.ts), the register's tasks, the session's git changes (hooks/changes.ts), the team sessions'
  * prompts and replies (hooks/turn-log.ts), the session's inbox lines (hooks/inbox.ts), the team tree (hooks/team.ts),
- * the team's meetings (hooks/meetings.ts), the registers' numbers (hooks/stats-source.ts), or the replies owed on the
- * team's trackers (hooks/replies-source.ts).
+ * the team's meetings (hooks/meetings.ts), the registers' numbers (hooks/stats-source.ts), the replies owed on the
+ * team's trackers (hooks/replies-source.ts), or the host's queue of builds, tests and merges (hooks/queue.ts).
  */
-export type PaneView = 'overview' | 'tasks' | 'changes' | 'log' | 'inbox' | 'team' | 'meetings' | 'stats' | 'replies'
+export type PaneView = 'overview' | 'tasks' | 'changes' | 'log' | 'inbox' | 'team' | 'meetings' | 'stats' | 'replies' | 'queue'
 
 /**
  * A team folder a tab could not show the read of: its team id, why, and whether the tab draws the team as it last read
@@ -1288,15 +1288,20 @@ export type PaneState = {
   overviewWindow: OverviewWindow
   /** The Overview tab's folds the person opened against their default (hooks/overview-rows.ts): its approvals row, by key. */
   overviewToggled: readonly string[]
+  /** The host's queue the Queue view shows (hooks/queue.ts), as last read. */
+  queue: QueueView
+  /** The Queue view's steps whose cards are open, and its line's `n more` (hooks/queue-rows.ts), by key; the log of the card opened last is read. */
+  queueOpen: readonly string[]
 }
 
 /**
  * The keys the dock keeps under shape tags (hooks/register.tsx SNAPSHOT_SHAPE, CARDS_SHAPE, CHANGES_SHAPE, KNOWN_SHAPE,
  * NAV_SHAPE, FILES_SHAPE, DIFFS_SHAPE, COPIES_SHAPE, LOG_SHAPE, RING_SHAPE, SETUP_SHAPE, SCROLL_SHAPE, TEAM_SHAPE,
- * MEETINGS_SHAPE, STATS_SHAPE, REPLIES_SHAPE, OVERVIEW_SHAPE), so a reload never draws a value an older pane wrote: the
+ * MEETINGS_SHAPE, STATS_SHAPE, REPLIES_SHAPE, OVERVIEW_SHAPE, QUEUE_SHAPE), so a reload never draws a value an older pane wrote: the
  * snapshot, the open cards, the changes, the known repos, the places, the pages' details and the file pages' reads, the
  * open diffs, the outside files' copies, the Log view's list and page, the focus ring's landings, the setup, the body's
- * window, the team tree, the meetings, the Stats tab's numbers, the replies owed and the decisions.
+ * window, the team tree, the meetings, the Stats tab's numbers, the replies owed, the decisions and
+ * the host's queue.
  */
 export type ShapedPaneKey =
   | 'snapshot'
@@ -1319,6 +1324,7 @@ export type ShapedPaneKey =
   | 'stats'
   | 'replies'
   | 'overview'
+  | 'queue'
 
 declare module 'claude-code' {
   interface PluginState {
