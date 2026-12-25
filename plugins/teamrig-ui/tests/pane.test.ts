@@ -13,6 +13,7 @@ import { cells } from '../hooks/width'
 import { machineZoneOf } from '../hooks/zone'
 import { type HireRecord, type RetireRecord } from '../hooks/core/read/index'
 import type { JsonRecord } from '../hooks/read-document'
+import { FakeGit, WORK_REPO, type GitRepos } from './fake-git'
 import { fakeRead, type FakeDisk } from './fake-read'
 import { askedOf, printed, statsAskedOf, task, tasksDocument, type StatsAsked, PRICING_TASK, servedStats } from './served-documents'
 import { HOUR, NOW, S1, bigRegister, createLine, iso, markLine, statusLine } from './fixtures'
@@ -163,19 +164,8 @@ function fakeStore(on: On, kept: Readonly<Record<string, unknown>>) {
   return store
 }
 
-/**
- * The repos a fake git knows: each folder's root, each root's `status --porcelain=v1 -b -z` output, the
- * line counts' outputs (`diff --numstat -z`, `grep -c -z`; none by default), and each file's diff by its path
- * (none by default). Tests change it as they go.
- */
-type FakeRepos = {
-  roots: Record<string, string>
-  statuses: Record<string, string>
-  numstats?: Record<string, string>
-  greps?: Record<string, string>
-  patches?: Record<string, string>
-  /** No git to start: every run rejects as a spawn of a missing program does. */
-  isMissing?: boolean
+/** The repos the fake git knows (fake-git.ts), and the teamrig beside it. Tests change it as they go. */
+type FakeRepos = GitRepos & {
   /**
    * What the teamrig CLI (`node <main.js> <args>`) prints for its args, `read` apart (the disk answers that one);
    * unset, a run of it fails as a missing script does.
@@ -200,7 +190,8 @@ type ReadRun = (cwd: string | null, args: readonly string[]) => Promise<CliRun>
  * words, which no test of another command's runs has to tell apart.
  */
 function fakeGit(on: On, repos: FakeRepos, read: ReadRun | null) {
-  const runs: string[] = []
+  const git = new FakeGit(repos)
+  const { runs } = git
   const readRuns: string[] = []
   const answer = (stdout: string, exitCode = 0, stderr = '') => ({ value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', async ($, e) => {
@@ -214,19 +205,11 @@ function fakeGit(on: On, repos: FakeRepos, read: ReadRun | null) {
       runs.push(`teamrig ${args.join(' ')}`)
       return repos.teamrig === undefined ? answer('', 1, 'Error: Cannot find module') : answer(repos.teamrig(args))
     }
-    const cwd = e.init?.cwd ?? ''
-    const command = e.argv.slice(1).find(arg => !arg.startsWith('-')) ?? e.argv[1] ?? ''
-    runs.push(`${command} ${cwd}`)
-    if (repos.isMissing === true) return { deny: 'spawn git ENOENT' }
-    if (command === '--version') return answer('git version 2.47.1')
-    const root = repos.roots[cwd]
-    if (command === 'rev-parse') return root === undefined ? answer('', 128, 'fatal: not a git repository') : answer(`${root}
-`)
-    if (command === 'diff' && e.argv.includes('--numstat')) return answer(repos.numstats?.[cwd] ?? '')
-    // A file's diff, named last; `--no-index` exits 1 on finding a difference.
-    if (command === 'diff') return answer(repos.patches?.[(e.argv.at(-1) ?? '').replace(':(literal)', '')] ?? '', e.argv.includes('--no-index') ? 1 : 0)
-    if (command === 'grep') return repos.greps?.[cwd] === undefined ? answer('', 1) : answer(repos.greps[cwd])
-    return answer(repos.statuses[cwd] ?? '## main\0')
+    try {
+      return { value: { ...git.run(e.argv.slice(1), e.init?.cwd ?? ''), isStderrTruncated: false } }
+    } catch (error) {
+      return { deny: error instanceof Error ? error.message : String(error) }
+    }
   })
   return { runs, readRuns }
 }
@@ -1349,9 +1332,6 @@ test('/teamrig-ui opens a minimized pane in full', async ($, on) => {
   expect(store.get('paneSize')).toBe('open')
 })
 
-const REPO_STATUS = ['## pane-v2', ' M hooks/a.ts', 'R  hooks/new.ts', 'hooks/old.ts', '?? tests/', ''].join('\0')
-const REPO_NUMSTAT = ['4\t1\thooks/a.ts', '2\t2\t', 'hooks/old.ts', 'hooks/new.ts', ''].join('\0')
-const REPO_GREP = ['tests/a.test.ts\u00006', 'tests/b.test.ts\u00003', ''].join('\n')
 const NARROW_AND_INLINE = [
   { ...PANE_PROPS, bodyColumns: 20 },
   { ...PANE_PROPS, bodyColumns: 12 },
@@ -1391,94 +1371,20 @@ test('the Tasks / Changes / Conversations / Inbox / Teams / Meetings / Stats swi
   }
 })
 
-test("the Changes view lists each repo's changed files with their lines, counted on the switch and in the tab title", async ($, on) => {
-  const { clock, titles } = await start(on, {}, { roots: { '/work': '/work' }, statuses: { '/work': REPO_STATUS }, numstats: { '/work': REPO_NUMSTAT }, greps: { '/work': REPO_GREP } })
+test('a press on a Changes file opens its diff under it, kept current as the file changes, and a second press closes it', async ($, on) => {
+  const patch = (line: string) => ['diff --git a/hooks/a.ts b/hooks/a.ts', '--- a/hooks/a.ts', '+++ b/hooks/a.ts', '@@ -1,2 +1,2 @@', ' const x = 1', '-const y = 2', `+${line}`, ''].join('\n')
+  const patches: Record<string, string> = { 'hooks/a.ts': patch('const y = 3') }
+  const repos: FakeRepos = { ...WORK_REPO, patches }
+  const { clock, disk, runs, titles } = await start(on, {}, repos)
+  on('tool.call', { tool: 'Bash' }, async () => ({ result: 'ran' }))
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-
   // The session's repo is read in the background, after the pane opened with no count in its title; the
   // read lands while the mount draws, so the next drawing is the one to look at.
   await clock.settle()
   await pane.redraw(PANE_PROPS)
   expect(titles).toEqual(['Tasks', 'Tasks · 3 changed'])
   expect(buttonLabel(await pane.drawn(), 'changes')).toBe('Changes 3')
-  await pane.press({ key: 'changes' })
-  expect(await pane.find({ text: /work · branch pane-v2 · 3 files/ })).toBeDefined()
-  expect(await pane.find({ text: /changed {2}hooks\/a\.ts \+4 -1/ })).toBeDefined()
-  // Too long for the dock's 50 columns, the rename's row goes on under its path.
-  expect(await drawsLine(pane, /^renamed {2}hooks\/new\.ts \+2 -2 ← hooks\/old\.ts$/)).toBe(true)
-  expect(await drawsLine(pane, /^\(staged\)$/)).toBe(true)
-  expect(await pane.find({ text: /new {6}tests\/ \+9 \(not in git yet\)/ })).toBeDefined()
-  // Only the first repo with a diff to open says a press opens one.
-  expect(await pane.find({ text: 'click a file for its diff' })).toBeDefined()
-  expect(await pane.find({ text: /Ship the task pane/ })).toBeUndefined()
-
-  await pane.press({ key: 'tasks' })
-  expect(await pane.find({ text: /Ship the task pane/ })).toBeDefined()
-})
-
-test("the Changes view's Find field draws the files it names; Enter on one opens its diff, and another view closes the search", async ($, on) => {
-  const patch = ['diff --git a/hooks/a.ts b/hooks/a.ts', '--- a/hooks/a.ts', '+++ b/hooks/a.ts', '@@ -1,2 +1,2 @@', ' const x = 1', '-const y = 2', '+const y = 3', ''].join('\n')
-  const repos: FakeRepos = { roots: { '/work': '/work' }, statuses: { '/work': REPO_STATUS }, numstats: { '/work': REPO_NUMSTAT }, greps: { '/work': REPO_GREP }, patches: { 'hooks/a.ts': patch } }
-  const { clock } = await start(on, {}, repos)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-  await clock.settle()
-  await pane.redraw(WIDE)
-  const results = async () => buttonKeys(await pane.drawn()).filter(key => key.startsWith('changes-search:'))
-
-  await pane.press({ key: 'changes' })
-  expect(keyedProps(await pane.drawn(), 'find')).toMatchObject({ placeholder: 'path, repo, branch…', value: '' })
-  await pane.input({ key: 'find', text: 'hooks', kind: 'change' })
-  // The count, then the two files it names over their repo and branch; the list's repo header is not drawn.
-  expect(await drawsLine(pane, /^2 files match$/)).toBe(true)
-  expect(await drawsLine(pane, /^renamed {2}hooks\/new\.ts \+2 -2 ← hooks\/old\.ts \(staged\)$/)).toBe(true)
-  expect(await drawsLine(pane, /^work · branch pane-v2$/)).toBe(true)
-  expect(await drawsLine(pane, /3 files/)).toBe(false)
-  expect(await results()).toEqual(['changes-search:/work:hooks/a.ts', 'changes-search:/work:hooks/new.ts'])
-  expect(keyedProps(await pane.drawn(), 'find')).toMatchObject({ submitLabel: 'to the results' })
-  // Enter on more matches opens no diff.
-  await pane.input({ key: 'find', text: 'hooks' })
-  await clock.settle()
-  expect(await pane.find({ text: /-const y = 2/ })).toBeUndefined()
-
-  // Enter on the one match opens its diff under it, and Enter again leaves it open.
-  await pane.input({ key: 'find', text: 'a.ts', kind: 'change' })
-  expect(await drawsLine(pane, /^1 file matches$/)).toBe(true)
-  expect(keyedProps(await pane.drawn(), 'find')).toMatchObject({ submitLabel: 'open' })
-  await pane.input({ key: 'find', text: 'a.ts' })
-  await clock.settle()
-  expect(await pane.find({ text: /-const y = 2/ })).toBeDefined()
-  await pane.input({ key: 'find', text: 'a.ts' })
-  await clock.settle()
-  expect(await pane.find({ text: /-const y = 2/ })).toBeDefined()
-  // A press on the result closes it.
-  await pane.press({ key: 'changes-search:/work:hooks/a.ts' })
-  await clock.settle()
-  expect(await pane.find({ text: /-const y = 2/ })).toBeUndefined()
-
-  // An untracked folder is found, with no diff to open.
-  await pane.input({ key: 'find', text: 'tests', kind: 'change' })
-  expect(await drawsLine(pane, /^new {6}tests\/ \+9 \(not in git yet\)$/)).toBe(true)
-  expect(await results()).toEqual([])
-
-  // Another view and back to Changes: the list, the search gone.
-  await pane.press({ key: 'tasks' })
-  await pane.press({ key: 'changes' })
-  expect(await drawsLine(pane, /match/)).toBe(false)
-  expect(await pane.find({ text: /work · branch pane-v2 · 3 files/ })).toBeDefined()
-})
-
-test('a press on a Changes file opens its diff under it, kept current as the file changes, and a second press closes it', async ($, on) => {
-  const patch = (line: string) => ['diff --git a/hooks/a.ts b/hooks/a.ts', '--- a/hooks/a.ts', '+++ b/hooks/a.ts', '@@ -1,2 +1,2 @@', ' const x = 1', '-const y = 2', `+${line}`, ''].join('\n')
-  const patches: Record<string, string> = { 'hooks/a.ts': patch('const y = 3') }
-  const repos: FakeRepos = { roots: { '/work': '/work' }, statuses: { '/work': REPO_STATUS }, numstats: { '/work': REPO_NUMSTAT }, greps: { '/work': REPO_GREP }, patches }
-  const { clock, runs } = await start(on, {}, repos)
-  on('tool.call', { tool: 'Bash' }, async () => ({ result: 'ran' }))
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  await clock.settle()
-  await pane.redraw(PANE_PROPS)
   await pane.press({ key: 'changes' })
   // The file's row is a press in its repo's card: keyed by the card (`repo:/work-open`) and the row.
   const file = 'diff:repo:/work-open:/work:hooks/a.ts'
@@ -1503,6 +1409,12 @@ test('a press on a Changes file opens its diff under it, kept current as the fil
   await $.tool.call({ tool: 'Bash', command: 'npm run fmt' })
   await clock.advance(3_000)
   expect(diffRuns()).toBe(before + 1)
+
+  // Its worktree removed, the repo leaves the view at the next minute's read, and its count the tab title.
+  for (const path of ['/work/.git', '/work/.keep']) disk.remove(path)
+  await clock.advance(60_000)
+  expect(await pane.find({ text: /No git repo yet/ })).toBeDefined()
+  expect(titles.at(-1)).toBe('Tasks')
 })
 
 test('a file the session writes adds its repo on the next poll; a failed write adds none; one outside any repo is listed as such', async ($, on) => {
@@ -1514,6 +1426,7 @@ test('a file the session writes adds its repo on the next poll; a failed write a
     return { result: 'written' }
   })
   on('tool.call', { tool: 'Bash' }, async () => ({ result: 'ran' }))
+  disk.write('/notes/plan.md', ['old'])
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   await clock.settle()
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
@@ -1529,6 +1442,11 @@ test('a file the session writes adds its repo on the next poll; a failed write a
   expect(await pane.find({ text: /\/notes\/plan\.md/ })).toBeDefined()
   expect(await pane.find({ text: /bad\.ts/ })).toBeUndefined()
   expect(titles.at(-1)).toBe('Tasks · 2 changed')
+  // The hook took the outside file's copy ahead of the write, so its diff is against what the write replaced.
+  await pane.press({ key: 'diff:outside-open:outside:/notes/plan.md' })
+  await clock.settle()
+  expect(await pane.find({ text: /-old/ })).toBeDefined()
+  expect(await pane.find({ text: /\+x/ })).toBeDefined()
 
   // A shell call (a commit, say) is read on the next poll; with nothing new, the poll runs no git.
   const statusRuns = () => runs.filter(run => run === 'status /repo').length
@@ -1543,52 +1461,8 @@ test('a file the session writes adds its repo on the next poll; a failed write a
   expect(titles.at(-1)).toBe('Tasks · 1 changed')
 })
 
-test('a press on a file written outside git opens its diff against its copy from before the first write, and a second press closes it', async ($, on) => {
-  const { clock, disk } = await start(on)
-  on('tool.call', { tool: 'Write' }, async ($, e) => {
-    disk.write(e.file_path, [e.content])
-    return { result: 'written' }
-  })
-  disk.write('/notes/plan.md', ['old'])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  await pane.press({ key: 'changes' })
-
-  await $.tool.call({ tool: 'Write', file_path: '/notes/plan.md', content: 'new' })
-  await clock.advance(3_000)
-  expect(await pane.find({ text: /written outside git \(1\)/ })).toBeDefined()
-  // The file's row is a press in the outside files' card: keyed by the card (`outside-open`) and the row.
-  const file = 'diff:outside-open:outside:/notes/plan.md'
-  await pane.press({ key: file })
-  await clock.settle()
-  expect(await pane.find({ text: /-old/ })).toBeDefined()
-  expect(await pane.find({ text: /\+new/ })).toBeDefined()
-
-  await pane.press({ key: file })
-  await clock.settle()
-  expect(await pane.find({ text: /[-+](old|new)/ })).toBeUndefined()
-})
-
-test('a worktree removed while the session works leaves the Changes view, with no warning and no git run in it', async ($, on) => {
-  const { clock, disk, runs, titles } = await start(on, {}, { roots: { '/work': '/work' }, statuses: { '/work': REPO_STATUS } })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  await pane.press({ key: 'changes' })
-  expect(await pane.find({ text: /work · branch pane-v2 · 3 files/ })).toBeDefined()
-
-  for (const path of ['/work/.git', '/work/.keep']) disk.remove(path)
-  const before = runs.length
-  await clock.advance(60_000)
-  expect(runs.length).toBe(before)
-  expect(await pane.find({ text: /No git repo yet/ })).toBeDefined()
-  expect(await pane.find({ text: /WARN|no branch/ })).toBeUndefined()
-  expect(titles.at(-1)).toBe('Tasks')
-})
-
 test('after a hot reload that reads the drawn changes as an older shape, the repos the session found stay listed', async ($, on) => {
-  const repos: FakeRepos = { roots: { '/repo/src': '/repo' }, statuses: { '/repo': ['## main', ' M src/a.ts', ''].join(' ') } }
+  const repos: FakeRepos = { roots: { '/repo/src': '/repo' }, statuses: { '/repo': ['## main', ' M src/a.ts', ''].join('\0') } }
   const { clock } = await start(on, {}, repos)
   on('tool.call', { tool: 'Edit' }, async () => ({ result: 'edited' }))
   // A version that bumps CHANGES_SHAPE reads what the older pane drew as absent.

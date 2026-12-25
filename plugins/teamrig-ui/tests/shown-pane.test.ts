@@ -3,9 +3,11 @@ import { expect, test } from 'claude-code/testing'
 import { LABEL_CELLS } from '../hooks/card'
 import { EVENT_VERSION, type HireRecord, type RetireRecord } from '../hooks/core/read/index'
 import { barKeys, KEY_GROUPS } from '../hooks/keys-page'
+import { TICK_MS } from '../hooks/live'
 import { POLL_MS } from '../hooks/refresher'
 import { cells } from '../hooks/width'
 import { FIND_CLEAR_KEY } from '../ui/paint-head'
+import { FakeGit, WORK_REPO } from './fake-git'
 import { HOUR, MemoryFiles, NOW, S1, S2, createLine, iso, markLine, statusLine, updateLine, verifyingLine, waitingLine } from './fixtures'
 import { CONFIG, EVENTS, INBOX, MARKS, TEAMS, showPane, webFiles, type ShownPane } from './shown-pane'
 import { PRICING_TASK, servedStats, statsTask } from './served-documents'
@@ -1301,4 +1303,105 @@ test("the Log view titles a conversation by the task its session worked while it
   expect(await pane.lines()).toContain('T8 Plan the week ahead')
   expect(await pane.lines()).not.toContain('Plan the week')
   expect(await pane.lines()).toContain('Ship the log view')
+})
+
+/** The files of webFiles, the session's folder /work a repo's root. */
+function repoFiles(): MemoryFiles {
+  const files = webFiles()
+  files.write('/work/.git', 'gitdir')
+  return files
+}
+
+test("the Changes view lists each repo's changed files with their lines, counted on the switch", async () => {
+  const pane = await showPane(repoFiles(), { git: new FakeGit(WORK_REPO) })
+  expect(await pane.stop('changes')).toBe('[ Changes 3 ]')
+  await pane.press('changes')
+  const lines = await pane.lines()
+  expect(await drawnBy(pane)).toMatch(/^work · branch pane-v2 · 3 files/m)
+  expect(lines).toContain('changed  hooks/a.ts +4 -1')
+  // Too long for the dock's 50 columns, the rename's row goes on under its path.
+  const renamed = lines.indexOf('renamed  hooks/new.ts +2 -2 ← hooks/old.ts')
+  expect(renamed).toBeGreaterThan(-1)
+  expect(lines[renamed + 1]).toBe('         (staged)')
+  expect(lines).toContain('new      tests/ +9 (not in git yet)')
+  // Only the first repo with a diff to open says a press opens one.
+  expect(lines).toContain('click a file for its diff')
+  expect(await drawnBy(pane)).not.toMatch(/Ship the task pane/)
+
+  await pane.press('tasks')
+  expect(await drawnBy(pane)).toMatch(/Ship the task pane/)
+})
+
+test("the Changes view's Find field draws the files it names; Enter on one opens its diff, and another view closes the search", async () => {
+  const patch = ['diff --git a/hooks/a.ts b/hooks/a.ts', '--- a/hooks/a.ts', '+++ b/hooks/a.ts', '@@ -1,2 +1,2 @@', ' const x = 1', '-const y = 2', '+const y = 3', ''].join('\n')
+  const pane = await showPane(repoFiles(), { ...WIDE, git: new FakeGit({ ...WORK_REPO, patches: { 'hooks/a.ts': patch } }) })
+  await pane.press('changes')
+  expect(await pane.field()).toMatchObject({ key: 'find', placeholder: 'path, repo, branch…', text: '' })
+  await pane.type('hooks')
+  // The count, then the two files it names over their repo and branch; the list's repo header is not drawn.
+  expect(await pane.lines()).toContain('2 files match')
+  expect(await pane.lines()).toContain('renamed  hooks/new.ts +2 -2 ← hooks/old.ts (staged)')
+  expect(await pane.lines()).toContain('         work · branch pane-v2')
+  expect(await drawnBy(pane)).not.toMatch(/3 files/)
+  expect(await keysUnder(pane, 'changes-search:')).toEqual(['changes-search:/work:hooks/a.ts', 'changes-search:/work:hooks/new.ts'])
+  expect(await pane.field()).toMatchObject({ submitLabel: 'to the results' })
+  // Enter on more matches opens no diff.
+  await pane.enter('hooks')
+  expect(await drawnBy(pane)).not.toMatch(/-const y = 2/)
+
+  // Enter on the one match opens its diff under it, and Enter again leaves it open.
+  await pane.type('a.ts')
+  expect(await pane.lines()).toContain('1 file matches')
+  expect(await pane.field()).toMatchObject({ submitLabel: 'open' })
+  await pane.enter('a.ts')
+  expect(await pane.lines()).toContain('   -const y = 2')
+  await pane.enter('a.ts')
+  expect(await pane.lines()).toContain('   -const y = 2')
+  // A press on the result closes it.
+  await pane.press('changes-search:/work:hooks/a.ts')
+  expect(await drawnBy(pane)).not.toMatch(/-const y = 2/)
+
+  // An untracked folder is found, with no diff to open.
+  await pane.type('tests')
+  expect(await pane.lines()).toContain('new      tests/ +9 (not in git yet)')
+  expect(await keysUnder(pane, 'changes-search:')).toEqual([])
+
+  // Another view and back to Changes: the list, the search gone.
+  await pane.press('tasks')
+  await pane.press('changes')
+  expect(await drawnBy(pane)).not.toMatch(/match/)
+  expect(await drawnBy(pane)).toMatch(/^work · branch pane-v2 · 3 files/m)
+})
+
+test('a press on a file written outside git opens its diff against its copy from before the first write, and a second press closes it', async () => {
+  const files = webFiles()
+  files.write('/notes/plan.md', 'old')
+  const pane = await showPane(files)
+  await pane.press('changes')
+  await pane.write('/notes/plan.md', 'new')
+  await pane.poll(POLL_MS)
+  expect(await drawnBy(pane)).toMatch(/written outside git \(1\)/)
+  // The file's row is a press in the outside files' card: keyed by the card (`outside-open`) and the row.
+  const file = 'diff:outside-open:outside:/notes/plan.md'
+  await pane.press(file)
+  expect(await pane.lines()).toContain('   -old')
+  expect(await pane.lines()).toContain('   +new')
+
+  await pane.press(file)
+  expect(await drawnBy(pane)).not.toMatch(/[-+](old|new)/)
+})
+
+test('a worktree removed while the session works leaves the Changes view, with no warning and no git run in it', async () => {
+  const files = repoFiles()
+  const git = new FakeGit(WORK_REPO)
+  const pane = await showPane(files, { git })
+  await pane.press('changes')
+  expect(await drawnBy(pane)).toMatch(/^work · branch pane-v2 · 3 files/m)
+
+  files.remove('/work/.git')
+  const before = git.runs.length
+  await pane.poll(TICK_MS)
+  expect(git.runs.length).toBe(before)
+  expect(await drawnBy(pane)).toMatch(/No git repo yet/)
+  expect(await drawnBy(pane)).not.toMatch(/WARN|no branch/)
 })
