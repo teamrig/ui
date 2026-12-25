@@ -31,6 +31,7 @@ const HOME = '/Homes/tester'
 const TEAM = `${HOME}/.teamrig/teams/web`
 /** The register of team `web`, where teamrig keeps it under the kit home. */
 export const EVENTS = `${TEAM}/state/events.jsonl`
+export const CONFIG = `${TEAM}/config.json`
 export const MARKS = `${TEAM}/state/inbox-marks.jsonl`
 export const INBOX = `${TEAM}/state/inbox/po.md`
 const WEB_TEAM = { team: { id: 'web' }, sessions: ['lead', 'po', 'security'], roles: { lead: 'lead' } }
@@ -57,6 +58,8 @@ export type ShownPane = {
   type(words: string): Promise<void>
   /** Enter in the Find field over `words`; nothing in a view whose search opens nothing, as in the pane. */
   enter(words: string): Promise<void>
+  /** Draws the pane `columns` wide from now on, as a dock the person drags. */
+  resize(columns: number): void
   /** Moves the clock on by `ms` and reads the register again, as the pane's poll does. */
   poll(ms: number): Promise<void>
 }
@@ -64,7 +67,7 @@ export type ShownPane = {
 /** The register pane.test.ts starts from: a task of po's, a waiting one of security's, two unread lines in po's inbox. */
 export function webFiles(): MemoryFiles {
   const files = new MemoryFiles()
-  files.write(`${TEAM}/config.json`, JSON.stringify(WEB_TEAM))
+  files.write(CONFIG, JSON.stringify(WEB_TEAM))
   files.write(
     EVENTS,
     [
@@ -80,8 +83,8 @@ export function webFiles(): MemoryFiles {
 
 /** The pane of session `S1` over `files`, read once. */
 export async function showPane(files: MemoryFiles, options: ShownOptions = {}): Promise<ShownPane> {
-  const size = { columns: options.columns ?? 50, rows: options.rows ?? 40 }
-  const columns = bodyColumns(size)
+  let size = { columns: options.columns ?? 50, rows: options.rows ?? 40 }
+  let columns = bodyColumns(size)
   let now = NOW
   const disk: FakeDisk = {
     env: { TEAMRIG_TEAM: 'web', TEAMRIG_PANE_GOALS_DOC: 'docs/ROADMAP.md' },
@@ -162,6 +165,10 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
       const find = findRowOf(head)
       if (find === null) throw new Error('no Find field drawn')
       if (find.submits !== null) await submitFind(find.submits, words, depsOf(screen))
+    },
+    resize: wide => {
+      size = { ...size, columns: wide }
+      columns = bodyColumns(size)
     },
     poll: async ms => {
       now += ms

@@ -2,7 +2,6 @@
 import type { AbovePromptProps, Answer, FsEntry, FsStat, On, SessionVersion, UiFocusInput, UiScrollInput } from 'claude-code'
 import { expect, mock, test, type Mounted, type TestEngine } from 'claude-code/testing'
 import { BANNER_FILL_KEY, BANNER_KEY, BANNER_OPEN_KEY, BANNER_OPEN_LABEL, NOTHING_CURRENT, PREVIOUS_ALL_KEY, PREVIOUS_ALL_LABEL, PREVIOUS_FRAME_KEY, PREVIOUS_HEAD_KEY, PREVIOUS_KEY, PREVIOUS_LABEL, PREVIOUS_OPEN_KEY, PREVIOUS_PRESS_KEY } from '../hooks/banner'
-import { LABEL_CELLS } from '../hooks/card'
 import { READ_EVERY_MS } from '../hooks/document-source'
 import { barKeys, KEY_GROUPS } from '../hooks/keys-page'
 import { LOOK_MS } from '../hooks/index-watch'
@@ -154,13 +153,6 @@ const WIDE = { ...PANE_PROPS, bodyColumns: 200 } as const
  * rows, and a scroll bar beside the window would end each drawn line with its track.
  */
 const STATS_PROPS = { ...WIDE, scroll: { offset: 0, bodyRows: 120 } } as const
-
-/** An open card: its Status row first, its Origin row further down. */
-const CARD = /^ {4}│ (Description|Status) [\s\S]*│ Origin /
-/** Where a card value's further lines start: the guide, then blank up to the value column. */
-const CARD_UNDER = `    │ ${' '.repeat(LABEL_CELLS)}`
-/** A card row's first line in the list: the guide, the label padded to the value column, the value. */
-const cardLine = (label: string, value: string) => `    │ ${label.padEnd(LABEL_CELLS)}${value}`
 
 /** Answers $.store beneath the plugin from a map the test reads: `kept` starts as what earlier sessions left. */
 function fakeStore(on: On, kept: Readonly<Record<string, unknown>>) {
@@ -929,8 +921,13 @@ test('a title line leads the docked tasks, Changes and Log views: the session as
   expect(await pane.find({ text: /\[web\]/ })).toBeUndefined()
 })
 
-test('draws each collapsed task as one Text: no Box beyond the frame, the controls, the find row and the two packed button rows', async ($, on) => {
-  await start(on)
+test('draws each collapsed task as one Text, an open one as a column with a row for its reference and one for its acts, an address as one Link', async ($, on) => {
+  const { disk } = await start(on)
+  disk.write(EVENTS, [
+    createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Ship the task pane' }),
+    createLine('T2', { owner: 'security', by: 'lead', at: NOW - HOUR, title: 'Rotate the local URI' }),
+    createLine('T3', { owner: 'po', by: 'github', at: NOW - HOUR, source: 'github', ref: 'gh:acme/app#12', title: 'Fix the sign-in' }),
+  ])
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
 
@@ -942,153 +939,22 @@ test('draws each collapsed task as one Text: no Box beyond the frame, the contro
   expect(countType(drawn, 'Box')).toBe(12)
   // The list fits its window, so no scroll bar stands beside it.
   expect(childrenOf(keyedNode(drawn, 'body')).filter(child => child !== null)).toHaveLength(1)
-})
 
-test('pressing a task opens its card in place of its meta line, the ask quoted from the inbox and the roadmap; pressing again closes it', async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(INBOX, ['line one', 'line two', 'line three', '- 2026-10-13 12:40 lead: ship the pane with details'])
-  disk.write('/docs/ROADMAP.md', ['## G10', '  - [ ] G10.1g **Fix the formula** with `analytics`'])
-  const ref = '~/team-notes/board/inbox/po.md:4; docs/ROADMAP.md:2'
-  disk.write(EVENTS, [
-    createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Ship the task pane', ref, goals: ['G10.1g'] }),
-  ])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-  const collapsed = /^○ T1  Ship the task pane\n {6}Improvements · score \S+ · p3 · new · asked by owner$/
-  expect(await pane.find({ type: 'Text', text: collapsed })).toBeDefined()
-  expect(await pane.find({ text: /ship the pane with details/ })).toBeUndefined()
-  const boxes = countType(await pane.drawn(), 'Box')
-
-  await pane.press({ key: 'next:T1' })
-  expect(await pane.find({ type: 'Text', text: /^○ T1  Ship the task pane$/ })).toBeDefined()
-  expect(await pane.find({ text: /new · asked by owner/ })).toBeUndefined()
-  expect((await pane.find({ type: 'Text', text: CARD }))?.text.split('\n')).toEqual([
-    cardLine('Description', '2026-10-13 12:40 lead: ship the pane with details'),
-    `${CARD_UNDER}G10.1g Fix the formula with analytics`,
-    cardLine('Status', 'not started since 13:00 UTC by lead'),
-    cardLine('Owner', 'po'),
-    cardLine('Lead', 'lead'),
-    cardLine('Priority', '3'),
-    cardLine('Class', 'Improvements'),
-    cardLine('Score', '3.33'),
-    cardLine('Planned', 'this week'),
-    cardLine('Goal', 'G10.1g'),
-    cardLine('Origin', 'Asked by owner, added by lead 13:00 UTC'),
-  ])
-  // Each reference file is a press, so its line is a row of its own under the card's text.
-  const drawn = await pane.drawn()
-  const screen = screenOf(drawn)
-  expect(screen).toContain(` ${cardLine('Reference', 'inbox/po.md')}`)
-  expect(screen).toContain(` ${CARD_UNDER}docs/ROADMAP.md`)
-  // The card sits under the task's button, the two in a column of their own, each reference line a row in it, the owner acts
-  // another: four Boxes more than collapsed.
-  expect(buttonKeys(keyedNode(drawn, 'next:T1-open')).map(key => key.split(':').slice(0, 2).join(':'))).toEqual(['next:T1', 'goto:file', 'goto:file', 'act:note', 'act:next'])
-  expect(countType(drawn, 'Box')).toBe(boxes + 4)
-
-  await pane.press({ key: 'next:T1' })
-  expect(await pane.find({ text: /│ Status|ship the pane with details/ })).toBeUndefined()
-  expect(await pane.find({ type: 'Text', text: collapsed })).toBeDefined()
-  expect(countType(await pane.drawn(), 'Box')).toBe(boxes)
-})
-
-test("an open card shows its priority as a number, never the team config's name for it, with its week, goals, note and evidence", async ($, on) => {
-  const { disk } = await start(on, {}, { roots: {}, statuses: {} }, { USERPROFILE: HOME })
-  disk.write('/work/.teamrig.json', [JSON.stringify({ team: 'web' })])
-  disk.write('/Homes/tester/.teamrig/teams/web/config.json', [JSON.stringify({ register: { priorities: [{ id: 2, name: 'correctness' }] } })])
-  disk.write('/Homes/tester/.teamrig/teams/web/state/events.jsonl', [
-    createLine('T7', { owner: 'web', by: 'lead', at: NOW - HOUR, priority: 2, title: 'Ship the team register', goals: ['G10.2', 'G15'] }),
-    statusLine('T7', 'web', NOW - HOUR / 2, 'in-progress', 'details drawn', 'abc1234'),
-  ])
-  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-  await pane.press({ key: 'all' })
-  expect(await pane.find({ text: /^◐ T7  Ship the team register\n {6}Improvements · score \S+ · p2 · in progress since 13:30 UTC$/ })).toBeDefined()
-  expect(await pane.find({ text: /correctness/ })).toBeUndefined()
-
-  await pane.press({ key: 'web:T7' })
-  expect((await pane.find({ type: 'Text', text: CARD }))?.text.split('\n')).toEqual([
-    cardLine('Status', 'in progress since 13:30 UTC by web'),
-    cardLine('Note', 'details drawn'),
-    cardLine('Owner', 'web'),
-    cardLine('Priority', '2'),
-    cardLine('Class', 'Improvements'),
-    cardLine('Score', '23.33'),
-    cardLine('Planned', 'this week'),
-    cardLine('Goal', 'G10.2'),
-    `${CARD_UNDER}G15`,
-    cardLine('Origin', 'Asked by owner, added by lead 13:00 UTC'),
-  ])
-  // The reference file, a press, draws on a row of its own, and the rows after it in a text of their own.
-  const screen = screenOf(await pane.drawn())
-  expect(screen).toContain(` ${cardLine('Reference', 'docs/x.md')}`)
-  expect(screen).toContain(` ${cardLine('Evidence', 'abc1234')}`)
-  expect(await pane.find({ text: /correctness/ })).toBeUndefined()
-})
-
-test('an open waiting card says since when it waits, its note on a row of its own; close cards (c) closes every card', async ($, on) => {
-  await start(on)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-  await pane.press({ key: 'all' })
-  expect(await pane.find({ text: /close cards/ })).toBeUndefined()
-  expect(await pane.find({ text: /waiting since 14:00 UTC: needs owner paste/ })).toBeDefined()
-
+  // Wide, the switch takes one row. Each open card is a column Box, its reference file's line a row Box in it, its owner acts another.
+  await pane.redraw(WIDE)
+  expect(countType(await pane.drawn(), 'Box')).toBe(10)
   await pane.press({ key: 'security:T2' })
   await pane.press({ key: 'po:T1' })
-  expect(await pane.find({ type: 'Text', text: /^ {4}│ Status {7}waiting since 14:00 UTC by security\n {4}│ Note {9}needs owner paste\n/ })).toBeDefined()
-  expect(await pane.find({ text: /waiting since 14:00 UTC: needs owner paste/ })).toBeUndefined()
-  // Each open card is a column Box, its reference file's line a row Box in it and, with a team to run them through,
-  // its owner acts another; the frame is four Boxes (the root, the header, the body's row, its window); the switch and
-  // the mode buttons are packed in code (pack.ts), each a column Box of one row Box here.
   expect(countType(await pane.drawn(), 'Box')).toBe(16)
-  const closeCards = (await pane.findAll({ type: 'Button' })).find(found => found.props['label'] === 'close cards')
-  expect(closeCards?.props).toMatchObject({ hotkey: 'c' })
-
+  expect(keyedNode(await pane.drawn(), 'close-cards')).toMatchObject({ type: 'Button', props: { label: 'close cards', hotkey: 'c' } })
   await pane.press({ key: 'close-cards' })
-  expect(await pane.find({ text: /│ (Status|From)/ })).toBeUndefined()
-  expect(await pane.find({ text: /waiting since 14:00 UTC: needs owner paste/ })).toBeDefined()
-  expect(await pane.find({ text: /close cards/ })).toBeUndefined()
   expect(countType(await pane.drawn(), 'Box')).toBe(10)
-})
 
-test('the mode row draws its groups (the modes, the Done page, close cards, keys) a dim · between two on a row, none at a wrap', async ($, on) => {
-  await start(on)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-  await pane.press({ key: 'all' })
-  expect(rowItems(await pane.drawn(), 'modes')).toEqual([['mine', 'all', '·', 'done-page', '·', 'keys']])
-  expect(await pane.find({ type: 'Text', text: /^·$/ })).toMatchObject({ props: { dimColor: true } })
-
-  await pane.press({ key: 'security:T2' })
-  expect(rowItems(await pane.drawn(), 'modes')).toEqual([['mine', 'all', '·', 'done-page', '·', 'close-cards', '·', 'keys']])
-  // `[ mine ] [ all ] · [ done › ] · [ close cards ]` takes 47 of the 48 columns: `· [ keys ]` would run past them, so keys
-  // starts the next row, with no `·` before it.
-  await pane.redraw(PANE_PROPS)
-  expect(rowItems(await pane.drawn(), 'modes')).toEqual([['mine', 'all', '·', 'done-page', '·', 'close-cards'], ['keys']])
-})
-
-test('an open card draws each address its ref, note, proof and evidence hold as one Link, the issue a GitHub task came from first', async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(EVENTS, [
-    createLine('T1', { owner: 'po', by: 'github', at: NOW - HOUR, source: 'github', ref: 'gh:acme/app#12', title: 'Fix the sign-in' }),
-    verifyingLine('T1', 'po', NOW, 'run https://ci.example/run/9 passes', 'review https://example.com/pr/7, then https://example.com/pr/7.', 'https://ci.example/run/9'),
-  ])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
   expect(countType(await pane.drawn(), 'Link')).toBe(0)
-
-  await pane.press({ key: 'verifying:T1' })
-  // Each Link's text (its children) is its address, whole in a pane this wide.
-  expect(linksIn(await pane.drawn())).toEqual([
-    ['https://github.com/acme/app/issues/12', ['https://github.com/acme/app/issues/12']],
-    ['https://example.com/pr/7', ['https://example.com/pr/7']],
-    ['https://ci.example/run/9', ['https://ci.example/run/9']],
-  ])
-  expect(countType(await pane.drawn(), 'Link')).toBe(3)
-  // A note's and a proof's words stay plain text, the addresses they hold among them; the proof in green.
-  expect(await pane.find({ type: 'Text', text: /│ Note {9}review https:\/\/example\.com\/pr\/7, then/ })).toBeDefined()
-  const proof = await pane.find({ type: 'Text', text: /^run https:\/\/ci\.example\/run\/9 passes$/ })
-  expect(proof?.props).toMatchObject({ color: 'success' })
+  await pane.press({ key: 'po:T3' })
+  // The Link's text (its children) is its address, whole in a pane this wide.
+  const address = 'https://github.com/acme/app/issues/12'
+  expect(linksIn(await pane.drawn())).toEqual([[address, [address]]])
 })
 
 /** Open cards as an older pane's TaskDetail held them, without goals, kept under a tag that is not the cards'. */
