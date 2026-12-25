@@ -2215,7 +2215,7 @@ const CHAIN = [
   createLine('T58', { owner: 'etl', by: 'lead', at: NOW - 72 * HOUR, title: 'Read the source' }),
 ]
 
-test("a task id in an open card opens that task's page: its title and card alone, under back, forward and a trail", async ($, on) => {
+test("a page's presses as the engine draws them: an id and a file plain and underlined, a step with nowhere to go dim, a trail; inline no page shows", async ($, on) => {
   const { disk } = await start(on)
   disk.write(EVENTS, CHAIN)
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
@@ -2223,83 +2223,17 @@ test("a task id in an open card opens that task's page: its title and card alone
   await pane.press({ key: 'next:T52' })
   let drawn = await pane.drawn()
   expect(keyedNode(drawn, 'page-head')).toBe(null)
-  const toT50 = gotoKey(drawn, 'T50')
-  expect(keyedProps(drawn, toT50)).toMatchObject({ plain: true })
-  expect(childrenOf(keyedNode(drawn, toT50))).toMatchObject([{ type: 'Text', props: { underline: true }, children: ['T50'] }])
+  for (const [key, words] of [[gotoKey(drawn, 'T50'), 'T50'], [fileKey(drawn), 'docs/x.md']] as const) {
+    expect(keyedProps(drawn, key)).toMatchObject({ plain: true })
+    expect(childrenOf(keyedNode(drawn, key))).toMatchObject([{ type: 'Text', props: { underline: true }, children: [words] }])
+  }
 
-  await pane.press({ key: toT50 })
-  drawn = await pane.drawn()
-  // No status bar and no close cards on a page: the bar counts the list, and the page holds no card to close. Its card
-  // names T58, planned first, T52, of another owner, which needs it, and the file it references.
-  expect(buttonKeys(drawn)).toEqual([
-    'overview',
-    'tasks',
-    'changes',
-    'log',
-    'inbox',
-    'team',
-    'meetings',
-    'stats',
-    'replies',
-    'find-key',
-    'mine',
-    'all',
-    'done-page',
-    'keys',
-    'back',
-    'crumb:0',
-    gotoKey(drawn, 'T58'),
-    gotoKey(drawn, 'T52'),
-    fileKey(drawn),
-    'act:note:T50',
-    'act:next:T50',
-  ])
-  expect(keyedProps(drawn, 'back')).toMatchObject({ label: '‹ back', hotkey: 'b', variant: 'secondary' })
-  // Nowhere to go draws the step as dim words, no press.
+  await pane.press({ key: gotoKey(drawn, 'T50') })
+  expect(keyedProps(await pane.drawn(), 'back')).toMatchObject({ label: '‹ back', hotkey: 'b', variant: 'secondary' })
   expect(await pane.find({ type: 'Text', text: 'forward ›' })).toMatchObject({ props: { dimColor: true } })
-
-  await pane.press({ key: gotoKey(drawn, 'T58') })
-  expect(screenOf(await pane.drawn())).toEqual([
-    ' [web] po',
-    ' Overview Tasks Changes',
-    ' Conversations Inbox (2) Teams',
-    ' Meetings Stats Replies',
-    ' Find',
-    ' Keys go to Claude · click the field to search',
-    ' mine all · done › · keys',
-    '',
-    ' ‹ back  forward ›',
-    ' Tasks › T50 › T58',
-    ` ${'─'.repeat(PANE_PROPS.bodyColumns - 2)}`,
-    '',
-    ' ○ T58  Read the source',
-    ' Status       not started since Sat 10-10 by lead',
-    ' Owner        etl',
-    ' Lead         lead',
-    ' Priority     3',
-    ' Class        Improvements',
-    ' Score        5',
-    ' Planned      this week',
-    ' Goal         G10.2',
-    ' Origin       Asked by owner, added by lead Sat',
-    '              10-10',
-    ' Reference    docs/x.md',
-    ' [Note] [Next]',
-  ])
-})
-
-test('back, forward and the trail step through the places; the list keeps the head while a page lies ahead, and Tasks clears it', async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(EVENTS, CHAIN)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  await pane.press({ key: 'next:T52' })
-  await pane.press({ key: gotoKey(await pane.drawn(), 'T50') })
   await pane.press({ key: gotoKey(await pane.drawn(), 'T58') })
-
   await pane.press({ key: 'back' })
-  let drawn = await pane.drawn()
-  expect(await pane.find({ type: 'Text', text: /^○ T50  Load the feed$/ })).toBeDefined()
+  drawn = await pane.drawn()
   expect(keyedProps(drawn, 'forward')).toMatchObject({ label: 'forward ›', hotkey: 'f' })
   expect(keyedNode(drawn, 'crumb:2')).toMatchObject({ type: 'Button', children: [{ type: 'Text', props: { underline: true, dimColor: true }, children: ['T58'] }] })
   expect(childrenOf(keyedNode(drawn, 'trail:0'))).toMatchObject([
@@ -2310,154 +2244,11 @@ test('back, forward and the trail step through the places; the list keeps the he
     { type: 'Button' },
   ])
 
-  await pane.press({ key: 'forward' })
-  expect(await pane.find({ type: 'Text', text: /^○ T58  Read the source$/ })).toBeDefined()
-  await pane.press({ key: 'crumb:1' })
-  expect(await pane.find({ type: 'Text', text: /^○ T50  Load the feed$/ })).toBeDefined()
-
-  // The Tasks crumb: the list, its bar and T52's card as they were, back dim and forward a press away.
-  await pane.press({ key: 'crumb:0' })
-  drawn = await pane.drawn()
-  expect(buttonKeys(drawn)).toEqual([
-    'overview',
-    'tasks',
-    'changes',
-    'log',
-    'inbox',
-    'team',
-    'meetings',
-    'stats',
-    'replies',
-    'find-key',
-    'mine',
-    'all',
-    'done-page',
-    'close-cards',
-    'keys',
-    'forward',
-    'crumb:1',
-    'crumb:2',
-    'bar:not-started',
-    'count:not-started',
-    'next',
-    'next:T52',
-    gotoKey(drawn, 'T50'),
-    fileKey(drawn),
-    'act:note:T52',
-    'act:next:T52',
-  ])
-  expect(await pane.find({ type: 'Text', text: '‹ back' })).toMatchObject({ props: { dimColor: true } })
-  expect(screenOf(keyedNode(drawn, 'trail'))).toEqual(['Tasks › T50 › T58'])
-
-  await pane.press({ key: 'forward' })
-  expect(await pane.find({ type: 'Text', text: /^○ T50  Load the feed$/ })).toBeDefined()
-  await pane.press({ key: 'tasks' })
-  drawn = await pane.drawn()
-  expect(keyedNode(drawn, 'page-head')).toBe(null)
-  expect(buttonKeys(drawn)).toContain('next:T52')
-})
-
-test('mine and all show the list alone; inline no page shows; a page whose task closed over 8 days ago says so', async ($, on) => {
-  const { disk, clock } = await start(on)
-  disk.write(EVENTS, CHAIN)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  await pane.press({ key: 'next:T52' })
-  await pane.press({ key: gotoKey(await pane.drawn(), 'T50') })
-  await pane.press({ key: 'all' })
-  expect(keyedNode(await pane.drawn(), 'page-head')).toBe(null)
-  expect(await pane.find({ type: 'Text', text: /^○ T50  Load the feed/ })).toBeDefined()
-  await pane.press({ key: 'mine' })
-  expect(keyedNode(await pane.drawn(), 'page-head')).toBe(null)
-
-  await pane.press({ key: gotoKey(await pane.drawn(), 'T50') })
   await pane.redraw({ ...PANE_PROPS, placement: 'inline' })
   expect(keyedNode(await pane.drawn(), 'page-head')).toBe(null)
   expect(buttonKeys(await pane.drawn()).filter(key => key.startsWith('goto:'))).toEqual([])
   await pane.redraw(PANE_PROPS)
   expect(keyedNode(await pane.drawn(), 'page-head')).not.toBe(null)
-
-  await pane.press({ key: gotoKey(await pane.drawn(), 'T58') })
-  disk.write(EVENTS, [...CHAIN, statusLine('T58', 'etl', NOW - 9 * 24 * HOUR, 'done')])
-  await clock.advance(REGISTER_POLL)
-  expect(await pane.find({ type: 'Text', text: /^T58 left the pane's tasks: it closed over 8[ \n]days[ \n]ago\.$/ })).toMatchObject({
-    children: [{ props: { dimColor: true } }, '\n', { props: { dimColor: true } }],
-  })
-  await pane.press({ key: 'back' })
-  // T50's page names T58 no more as a press: the snapshot no longer holds it. T52, which needs T50, still is one.
-  const onT50 = await pane.drawn()
-  expect(buttonKeys(onT50).filter(key => key.startsWith('goto:'))).toEqual([gotoKey(onT50, 'T52'), fileKey(onT50)])
-})
-
-test("a reference file in an open card opens as a page: its name, where it was read and its text, under back and the trail; back returns to the card", async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(EVENTS, CHAIN)
-  disk.write('/work/docs/x.md', ['# Pages', '', 'Draw each task as a page,', '\tits card alone.'])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  await pane.press({ key: 'next:T52' })
-  let drawn = await pane.drawn()
-  const toFile = fileKey(drawn)
-  expect(keyedProps(drawn, toFile)).toMatchObject({ plain: true })
-  expect(childrenOf(keyedNode(drawn, toFile))).toMatchObject([{ type: 'Text', props: { underline: true }, children: ['docs/x.md'] }])
-
-  await pane.press({ key: toFile })
-  expect(screenOf(await pane.drawn())).toEqual([
-    ' [web] po',
-    ' Overview Tasks Changes',
-    ' Conversations Inbox (2) Teams',
-    ' Meetings Stats Replies',
-    ' Find',
-    ' Keys go to Claude · click the field to search',
-    ' mine all · done › · keys',
-    '',
-    ' ‹ back  forward ›',
-    ' Tasks › x.md',
-    ` ${'─'.repeat(PANE_PROPS.bodyColumns - 2)}`,
-    '',
-    ' docs/x.md',
-    ' /work/docs/x.md',
-    '',
-    ' # Pages',
-    '',
-    ' Draw each task as a page,',
-    '   its card alone.',
-  ])
-
-  // Back on the list, the head stays while forward returns to the file.
-  await pane.press({ key: 'back' })
-  drawn = await pane.drawn()
-  expect(buttonKeys(keyedNode(drawn, 'page-head'))).toContain('forward')
-  expect(buttonKeys(drawn)).toContain(fileKey(drawn))
-})
-
-test("a reference file's line: its page lands on the paragraph that holds it, the line bold; a file not found lists where it was looked for", async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(EVENTS, [createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Read the long brief', ref: 'docs/long.md:300; docs/gone.md' })])
-  disk.write('/work/docs/long.md', Array.from({ length: 400 }, (_, i) => `brief line ${i + 1}`))
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  await pane.press({ key: 'next:T1' })
-  const [toLong] = buttonKeys(await pane.drawn()).filter(key => key.startsWith('goto:file:'))
-  if (toLong === undefined) throw new Error('no press on docs/long.md')
-
-  await pane.press({ key: toLong })
-  // 400 lines with no blank line split every 50: line 300 sits in the block from line 251, far below the body's
-  // top, and the step moves the body's window to start at that block. The blocks out of the window are not drawn.
-  const drawn = await pane.drawn()
-  const shown = linesOf(keyedNode(drawn, 'window')).map(line => line.trimEnd())
-  expect(shown[0]).toBe('brief line 251')
-  expect(shown).toContain('brief line 260')
-  expect(shown).not.toContain('brief line 250')
-  expect(screenOf(drawn)).not.toContain(' brief line 1')
-
-  await pane.press({ key: 'back' })
-  const toGone = buttonKeys(await pane.drawn()).filter(key => key.startsWith('goto:file:'))[1]
-  if (toGone === undefined) throw new Error('no press on docs/gone.md')
-  await pane.press({ key: toGone })
-  const screen = screenOf(await pane.drawn())
-  expect(screen).toContain(' Not found. Looked for it at:')
-  expect(screen).toContain(' /work/docs/gone.md')
 })
 
 /** An inbox of stamped lines, its first two read: one posted past the last 24 hours before NOW, one inside them. */

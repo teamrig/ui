@@ -324,6 +324,9 @@ const cardLine = (label: string, value: string) => `    │ ${label.padEnd(LABEL
 /** A card value's further line: the guide, then blank up to the value column. */
 const cardUnder = (value: string) => cardLine('', value)
 
+/** The owner acts' row, which ends an open card. */
+const ACTS = '    │ [Note] [Next]'
+
 /** The rows of the card open under the title line `title`: every drawn line from it on that holds the card's guide. */
 async function cardUnderTitle(pane: ShownPane, title: string): Promise<string[]> {
   const lines = await pane.lines()
@@ -368,10 +371,11 @@ test('pressing a task opens its card in place of its meta line, the ask quoted f
     cardLine('Origin', 'Asked by owner, added by lead 13:00 UTC'),
     cardLine('Reference', 'inbox/po.md'),
     cardUnder('docs/ROADMAP.md'),
+    ACTS,
   ])
-  // Each reference file is a press, after the task's own.
+  // Each reference file is a press, after the task's own and before the owner acts.
   const keys = await pane.keys()
-  expect(keys.slice(keys.indexOf('next:T1')).map(key => key.split(':').slice(0, 2).join(':'))).toEqual(['next:T1', 'goto:file', 'goto:file'])
+  expect(keys.slice(keys.indexOf('next:T1')).map(key => key.split(':').slice(0, 2).join(':'))).toEqual(['next:T1', 'goto:file', 'goto:file', 'act:note', 'act:next'])
 
   await pane.press('next:T1')
   expect(await drawnBy(pane)).not.toMatch(/│ Status|ship the pane with details/)
@@ -403,6 +407,8 @@ test("an open card shows its priority as a number, never the team config's name 
     cardLine('Origin', 'Asked by owner, added by lead 13:00 UTC'),
     cardLine('Reference', 'docs/x.md'),
     cardLine('Evidence', 'abc1234'),
+    // A task in progress is offered no Next.
+    '    │ [Note]',
   ])
   expect(await drawnBy(pane)).not.toMatch(/correctness/)
 })
@@ -462,4 +468,193 @@ test('an open card draws each address its ref, note, proof and evidence hold as 
   // A note's and a proof's words stay plain text, the addresses they hold among them; the proof in green.
   expect(await drawnBy(pane)).toMatch(/│ Note {9}review https:\/\/example\.com\/pr\/7, then/)
   expect((await pane.runs()).find(run => run.text === 'run https://ci.example/run/9 passes')).toMatchObject({ tone: 'success' })
+})
+
+/** T52 in po's list, planned after T50, itself after T58: a chain of ids to follow. */
+const CHAIN = [
+  createLine('T52', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Draw the pages', taskKeys: { after: ['T50'] } }),
+  createLine('T50', { owner: 'etl', by: 'lead', at: NOW - HOUR, title: 'Load the feed', taskKeys: { after: ['T58'] } }),
+  createLine('T58', { owner: 'etl', by: 'lead', at: NOW - 72 * HOUR, title: 'Read the source' }),
+]
+/** The stops of the switch, the Find field and the mode buttons, `cards` being the close cards button's when one is open. */
+const headKeys = (...cards: string[]) => [
+  ...['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'find-key', 'find', 'mine', 'all', 'done-page'],
+  ...cards,
+  'keys',
+]
+/** The head's rows over a page at the docked width, down to the mode buttons. */
+const PAGE_TOP = [
+  '[web] po',
+  '[ Overview ] [ Tasks ] [ Changes ]',
+  '[ Conversations ] [ Inbox (2) ] [ Teams ]',
+  '[ Meetings ] [ Stats ] [ Replies ]',
+  's: Find id, title, owner, note…',
+  'Keys are elsewhere',
+  '[ mine ] [ all ] · [ done › ] · k: keys',
+  '',
+]
+
+/** The keys of the presses that go to `to`: a task's id, or `file` for a reference file. */
+const goesTo = async (pane: ShownPane, to: string) => (await pane.keys()).filter(key => key.startsWith(`goto:${to}:`))
+
+/** The key of the one press that goes to `to`. */
+async function goto(pane: ShownPane, to: string): Promise<string> {
+  const [key, ...more] = await goesTo(pane, to)
+  if (key === undefined || more.length > 0) throw new Error(`not one press on ${to}`)
+  return key
+}
+
+/** The drawing without the blank rows under its last words. */
+const drawnRows = async (pane: ShownPane) => (await drawnBy(pane)).trimEnd().split('\n')
+
+/** The pane over CHAIN with the cards and pages `ids` opened, each from the one before. */
+async function showChain(...ids: string[]) {
+  const files = filesOf(CHAIN)
+  const pane = await showPane(files)
+  await pane.press('next:T52')
+  for (const id of ids) await pane.press(await goto(pane, id))
+  return { files, pane }
+}
+
+test("a task id in an open card opens that task's page: its title and card alone, under back, forward and a trail", async () => {
+  const { pane } = await showChain('T50')
+  // No status bar and no close cards on a page: the bar counts the list, and the page holds no card to close. Its card
+  // names T58, planned first, T52, of another owner, which needs it, and the file it references.
+  expect(await pane.keys()).toEqual([
+    ...headKeys(),
+    'back',
+    'crumb:0',
+    await goto(pane, 'T58'),
+    await goto(pane, 'T52'),
+    await goto(pane, 'file'),
+    'act:note:T50',
+    'act:next:T50',
+  ])
+  expect(await pane.hotkey('back')).toBe('b')
+
+  await pane.press(await goto(pane, 'T58'))
+  expect(await drawnRows(pane)).toEqual([
+    ...PAGE_TOP,
+    '[ ‹ back ]  forward ›',
+    'Tasks › T50 › T58',
+    '─'.repeat(COLUMNS),
+    '',
+    '○ T58  Read the source',
+    'Status       not started since Sat 10-10 by lead',
+    'Owner        etl',
+    'Lead         lead',
+    'Priority     3',
+    'Class        Improvements',
+    'Score        5',
+    'Planned      this week',
+    'Goal         G10.2',
+    'Origin       Asked by owner, added by lead Sat',
+    '             10-10',
+    'Reference    docs/x.md',
+    '[Note] [Next]',
+  ])
+})
+
+test('back, forward and the trail step through the places; the list keeps the head while a page lies ahead, and Tasks clears it', async () => {
+  const { pane } = await showChain('T50', 'T58')
+  await pane.press('back')
+  expect(await pane.lines()).toContain('○ T50  Load the feed')
+  expect(await pane.hotkey('forward')).toBe('f')
+  expect(await pane.lines()).toContain('Tasks › T50 › T58')
+
+  await pane.press('forward')
+  expect(await pane.lines()).toContain('○ T58  Read the source')
+  await pane.press('crumb:1')
+  expect(await pane.lines()).toContain('○ T50  Load the feed')
+
+  // The Tasks crumb: the list, its bar and T52's card as they were, back dim and forward a press away.
+  await pane.press('crumb:0')
+  expect(await pane.keys()).toEqual([
+    ...headKeys('close-cards'),
+    'forward',
+    'crumb:1',
+    'crumb:2',
+    'bar:not-started',
+    'count:not-started',
+    'next',
+    'next:T52',
+    await goto(pane, 'T50'),
+    await goto(pane, 'file'),
+    'act:note:T52',
+    'act:next:T52',
+  ])
+  expect((await pane.runs()).find(run => run.text === '‹ back')).toMatchObject({ dim: true })
+  expect(await pane.lines()).toContain('Tasks › T50 › T58')
+
+  await pane.press('forward')
+  expect(await pane.lines()).toContain('○ T50  Load the feed')
+  await pane.press('tasks')
+  expect(await drawnBy(pane)).not.toMatch(/‹ back|Tasks ›/)
+  expect(await pane.keys()).toContain('next:T52')
+})
+
+test('mine and all show the list alone; a page whose task closed over 8 days ago says so', async () => {
+  const { files, pane } = await showChain('T50')
+  await pane.press('all')
+  expect(await drawnBy(pane)).not.toMatch(/‹ back/)
+  expect(await drawnBy(pane)).toMatch(/^○ T50  Load the feed/m)
+  await pane.press('mine')
+  expect(await drawnBy(pane)).not.toMatch(/‹ back/)
+
+  await pane.press(await goto(pane, 'T50'))
+  await pane.press(await goto(pane, 'T58'))
+  files.write(EVENTS, [...CHAIN, statusLine('T58', 'etl', NOW - 9 * 24 * HOUR, 'done')].join('\n'))
+  await pane.poll(POLL_MS)
+  expect(await drawnBy(pane)).toMatch(/^T58 left the pane's tasks: it closed over 8\s+days\s+ago\.$/m)
+  expect((await pane.runs()).find(run => run.text.startsWith('T58 left'))).toMatchObject({ dim: true })
+  await pane.press('back')
+  // T50's page names T58 no more as a press: the snapshot no longer holds it. T52, which needs T50, still is one.
+  expect((await pane.keys()).filter(key => key.startsWith('goto:'))).toEqual([await goto(pane, 'T52'), await goto(pane, 'file')])
+})
+
+test('a reference file in an open card opens as a page: its name, where it was read and its text, under back and the trail; back returns to the card', async () => {
+  const files = filesOf(CHAIN)
+  files.write('/work/docs/x.md', ['# Pages', '', 'Draw each task as a page,', '\tits card alone.'].join('\n'))
+  const pane = await showPane(files)
+  await pane.press('next:T52')
+  await pane.press(await goto(pane, 'file'))
+  expect(await drawnRows(pane)).toEqual([
+    ...PAGE_TOP,
+    '[ ‹ back ]  forward ›',
+    'Tasks › x.md',
+    '─'.repeat(COLUMNS),
+    '',
+    'docs/x.md',
+    '/work/docs/x.md',
+    '',
+    '# Pages',
+    '',
+    'Draw each task as a page,',
+    '  its card alone.',
+  ])
+
+  // Back on the list, the head stays while forward returns to the file.
+  await pane.press('back')
+  expect(await pane.keys()).toContain('forward')
+  expect(await goesTo(pane, 'file')).toHaveLength(1)
+})
+
+test("a reference file's line: its page lands on the paragraph that holds it; a file not found lists where it was looked for", async () => {
+  const files = filesOf([createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Read the long brief', ref: 'docs/long.md:300; docs/gone.md' })])
+  files.write('/work/docs/long.md', Array.from({ length: 400 }, (_, i) => `brief line ${i + 1}`).join('\n'))
+  const pane = await showPane(files)
+  await pane.press('next:T1')
+  const [toLong = '', toGone = ''] = await goesTo(pane, 'file')
+
+  await pane.press(toLong)
+  // 400 lines with no blank line split every 50: line 300 sits in the block from line 251, far below the body's
+  // top, and the step moves the body's window to start at that block.
+  const shown = (await pane.lines()).map(line => /^brief line \d+/.exec(line)?.[0]).filter(line => line !== undefined)
+  expect(shown[0]).toBe('brief line 251')
+  expect(shown).toContain('brief line 260')
+
+  await pane.press('back')
+  await pane.press(toGone)
+  expect(await pane.lines()).toContain('Not found. Looked for it at:')
+  expect(await pane.lines()).toContain('/work/docs/gone.md')
 })

@@ -2,6 +2,7 @@
 // (LiveRegister over the documents a teamrig prints), presses (runPress) and layout (screenOf, headOf), drawn by the
 // dedicated UI's painter. A test that mounts the plugin pays for loading all of its hooks; one over this pays for none.
 // What only the engine shows (theme colors, focus, scroll, the hooks' own wiring) stays in pane.test.ts.
+import { settle, type Settled } from '../hooks/body-scroll'
 import { TIE_HINT } from '../hooks/command'
 import { TaskDetails, type RefPlaces } from '../hooks/details'
 import { DocumentSource } from '../hooks/document-source'
@@ -122,11 +123,18 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   const keys = { leave: { search: 'Esc: out', result: null, pane: 'x: quit' }, away: 'Keys are elsewhere', page: [] }
   const look = { noteHold: new NoteHold<Snapshot>(), wraps: new WrapCache(), hostOld: () => 'host too old', tieHint: TIE_HINT, keys }
   let memo: KeysMemo = FIRST_MEMO
+  let settled: Settled | null = null
   const draw = async (): Promise<{ readonly screen: Screen; readonly head: Head; readonly frame: Frame }> => {
-    const screen = await screenOf(store, { ...look, inline: false, columns, bodyRows: size.rows, canAct: false, isHeld: false, memo })
+    const screen = await screenOf(store, { ...look, inline: false, columns, bodyRows: size.rows, canAct: true, isHeld: false, memo })
     memo = screen.memo
     const head = headOf(screen, { inline: false, columns, isHeld: false, keys })
-    return { screen, head, frame: paint(head, screen.body, { size, offset: 0, ring: null, hover: null, typing: null }) }
+    const at = (offset: number): Frame => paint(head, screen.body, { size, offset, ring: null, hover: null, typing: null })
+    const top = at(0)
+    if (top.view === null) return { screen, head, frame: top }
+    // The window stands where the last press moved it, as the dedicated UI's does (ui/app.ts).
+    const landed = settle(screen.scroll, settled, top.places, top.view)
+    settled = landed.settled
+    return { screen, head, frame: at(landed.offset) }
   }
   const depsOf = (screen: Screen): PressDeps => ({
     store,
