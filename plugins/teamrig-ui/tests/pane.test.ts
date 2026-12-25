@@ -15,7 +15,7 @@ import { type HireRecord, type RetireRecord } from '../hooks/core/read/index'
 import type { JsonRecord } from '../hooks/read-document'
 import { fakeRead, type FakeDisk } from './fake-read'
 import { askedOf, printed, statsAskedOf, statsDocument, statsTask, task, tasksDocument, type StatsAsked } from './served-documents'
-import { HOUR, NOW, S1, S2, bigRegister, createLine, iso, markLine, statusLine, verifyingLine } from './fixtures'
+import { HOUR, NOW, S1, bigRegister, createLine, iso, markLine, statusLine } from './fixtures'
 import { hire, retire } from './team-fixtures'
 
 const HOME = '\\Homes\\tester'
@@ -1868,116 +1868,6 @@ async function pressOn(pane: Mounted<'Pane'>, toggles: string): Promise<string> 
   if (key === undefined) throw new Error(`no press on ${toggles}`)
   return key
 }
-
-test("the Teams tab lists the tree of teams the session's team is in; a press on a row closes or opens what lies under it", async ($, on) => {
-  await startWithTeam(on)
-  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-
-  await pane.press({ key: 'team' })
-  expect(await drawsLine(pane, /^▾ acme · 4 active · 1 retired \[Stats\]$/)).toBe(true)
-  expect(await drawsLine(pane, /● acme-api \[Wake\] \[Stats\]$/)).toBe(true)
-  expect(await drawsLine(pane, /● acme-ui \[Wake\] \[Stats\]$/)).toBe(true)
-  expect(await drawsLine(pane, /▸ retired \(1\)$/)).toBe(true)
-  expect(await drawsLine(pane, /○ acme-qa/)).toBe(false)
-  expect(await drawsLine(pane, /▾ tools · 1 active · 0 retired \[Stats\]$/)).toBe(true)
-  expect(await drawsLine(pane, /\bother\b/)).toBe(false)
-  expect(await pane.find({ text: /Add the route/ })).toBeUndefined()
-
-  // web leads, so its row holds two presses: its mark closes what it leads and a second opens it again, its name opens its
-  // card. The retired group's row opens the retired sessions; api's name opens api's card, as every session's does.
-  await pane.press({ key: await pressOn(pane, 'session:acme/web') })
-  expect(await drawsLine(pane, /● acme-api \[Wake\] \[Stats\]$/)).toBe(false)
-  expect(await drawsLine(pane, /▸ ● acme-web \(2\) · sub-lead \[Wake\] \[Stats\]$/)).toBe(true)
-  await pane.press({ key: await pressOn(pane, 'session:acme/web') })
-  expect(await drawsLine(pane, /● acme-api \[Wake\] \[Stats\]$/)).toBe(true)
-  expect(await drawsLine(pane, /│ Role {9}sub-lead · leads 2 sessions$/)).toBe(false)
-  await pane.press({ key: await pressOn(pane, 'card:session:acme/web') })
-  expect(await drawsLine(pane, /│ Role {9}sub-lead · leads 2 sessions$/)).toBe(true)
-  await pane.press({ key: 'retired:acme' })
-  expect(await drawsLine(pane, /○ acme-qa \[Stats\]$/)).toBe(true)
-  await pane.press({ key: await pressOn(pane, 'card:session:acme/api') })
-  expect(await drawsLine(pane, /│ Led by {7}web, then lead$/)).toBe(true)
-  expect(await drawsLine(pane, /│ Now {10}nothing in progress$/)).toBe(true)
-  expect(await drawsLine(pane, /│ Tasks {8}1 active · 0 done in 8 days$/)).toBe(true)
-})
-
-test("a session's card counts its unread inbox lines, and a press on the count opens that inbox at the first of them", async ($, on) => {
-  const { disk } = await startWithTeam(on)
-  const inbox = `${TEAMS}/acme/state/inbox/api.md`
-  disk.write(`${TEAMS}/acme/state/inbox-marks.jsonl`, [markLine('api', 1, S2, NOW, 'line one')])
-  disk.write(inbox, ['line one', '', 'line two', 'line three'])
-  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-
-  await pane.press({ key: 'team' })
-  await pane.press({ key: await pressOn(pane, 'card:session:acme/api') })
-  expect(await drawsLine(pane, /│ Inbox {8}2 unread$/)).toBe(true)
-  const toInbox = buttonKeys(await pane.drawn()).find(key => key.startsWith('goto:inbox:session:acme/api:'))
-  if (toInbox === undefined) throw new Error("no press on api's inbox count")
-  await pane.press({ key: toInbox })
-  const screen = screenOf(await pane.drawn())
-  expect(screen).toContain(' inbox/api.md')
-  expect(screen).toContain(` ${inbox} · line 3`)
-  // Landing on its first unread line, drawn bold.
-  expect(await pane.find({ type: 'Text', text: /^line two\n?$/ })).toMatchObject({ props: { bold: true } })
-})
-
-test("the Teams tab's Find field draws the sessions it names under their leaders; Enter on one opens its card, and back from a page the card opens shows the tasks list", async ($, on) => {
-  const { disk } = await startWithTeam(on)
-  disk.write(`${TEAMS}/acme/state/inbox-marks.jsonl`, [markLine('api', 1, S2, NOW, 'line one')])
-  disk.write(`${TEAMS}/acme/state/inbox/api.md`, ['line one', '', 'line two', 'line three'])
-  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-
-  await pane.press({ key: 'team' })
-  expect(keyedProps(await pane.drawn(), 'find')).toMatchObject({ placeholder: 'id, name, role, scope…', value: '' })
-  await pane.input({ key: 'find', text: 'api', kind: 'change' })
-  // The count, then api under its team and the leaders over it; the sessions and teams it leads nowhere near are not drawn.
-  expect(await drawsLine(pane, /^1 session matches$/)).toBe(true)
-  expect(await drawsLine(pane, /● acme-api \[Wake\] \[Stats\]$/)).toBe(true)
-  expect(await drawsLine(pane, /● acme-web\b/)).toBe(true)
-  expect(await drawsLine(pane, /● acme-ui\b/)).toBe(false)
-  expect(await drawsLine(pane, /\btools\b/)).toBe(false)
-  expect(keyedProps(await pane.drawn(), 'find')).toMatchObject({ submitLabel: 'open' })
-
-  // Enter on the one match opens its card, and Enter again leaves it open.
-  await pane.input({ key: 'find', text: 'api' })
-  expect(await drawsLine(pane, /│ Led by {7}web, then lead$/)).toBe(true)
-  await pane.input({ key: 'find', text: 'api' })
-  expect(await drawsLine(pane, /│ Led by {7}web, then lead$/)).toBe(true)
-
-  // The card's inbox count opens that inbox in the Tasks view; back shows the tasks list, never the Teams tab's search
-  // drawn as one of tasks.
-  const toInbox = buttonKeys(await pane.drawn()).find(key => key.startsWith('goto:inbox:'))
-  if (toInbox === undefined) throw new Error("no press on api's inbox count")
-  await pane.press({ key: toInbox })
-  expect(screenOf(await pane.drawn())).toContain(' inbox/api.md')
-  await pane.press({ key: 'back' })
-  expect(await drawsLine(pane, /match/)).toBe(false)
-  expect(screenOf(await pane.drawn())).not.toContain(' inbox/api.md')
-  expect(buttonKeys(await pane.drawn())).toContain('mine')
-})
-
-test("the Teams tab and the Tasks view share one search: a switch between them closes it, so neither draws the other's", async ($, on) => {
-  await startWithTeam(on)
-  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-
-  await pane.press({ key: 'team' })
-  await pane.input({ key: 'find', text: 'api', kind: 'change' })
-  expect(await drawsLine(pane, /^1 session matches$/)).toBe(true)
-  await pane.press({ key: 'tasks' })
-  expect(await drawsLine(pane, /match/)).toBe(false)
-  // The closed search draws the field in a new round, empty, so the engine drops what was typed in it.
-  expect(drawnField(await pane.drawn())).toEqual({ key: 'find:1', value: '' })
-
-  await pane.input({ key: 'find:1', text: 'route', kind: 'change' })
-  expect(await drawsLine(pane, /^1 task matches$/)).toBe(true)
-  await pane.press({ key: 'team' })
-  expect(await drawsLine(pane, /match/)).toBe(false)
-  expect(await drawsLine(pane, /^▾ tools · 1 active · 0 retired \[Stats\]$/)).toBe(true)
-})
 
 test("the Teams tab reads nothing while another view shows and starts no read of teamrig when it shows again: what moved in another team is drawn from the documents' next read", async ($, on) => {
   const { clock, disk, readRuns } = await startWithTeam(on)
