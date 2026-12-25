@@ -1,8 +1,9 @@
 /**
  * The plugin contract stands alone. Claude Code reads a plugin's `types/index.d.ts` by itself and refuses one that
  * takes a type from another file (`claude plugin validate`), so the contract declares every type it names and the
- * hooks import them from it. This reads a contract through TypeScript's own parser and names each place that reaches
- * outside the file, by line, so `npm test` fails on one on every OS with no Claude Code installed.
+ * hooks import them from it. It also reads the names of a plugin's state keys off the contract's text, so a mapped type
+ * there declares none. This reads a contract through TypeScript's own parser and names each place that breaks either
+ * rule, by line, so `npm test` fails on one on every OS with no Claude Code installed.
  */
 
 import ts from 'typescript';
@@ -38,11 +39,36 @@ function reachesOf(source: ts.SourceFile): Reach[] {
   return found.sort((a, b) => a.at - b.at);
 }
 
-/** What keeps the contract `text`, at `path`, from standing alone, one line each; empty when it does. */
+/** Whether `member`, a plugin's state in `PluginState`, writes each of its keys out: Claude Code reads the names off the text. */
+function namesItsKeys(member: ts.TypeElement): boolean {
+  if (!ts.isPropertySignature(member) || member.type === undefined || !ts.isTypeLiteralNode(member.type)) return false;
+  return member.type.members.every((key) => ts.isPropertySignature(key) && (ts.isIdentifier(key.name) || ts.isStringLiteral(key.name)));
+}
+
+/** The positions of the plugins in `source`'s `PluginState` whose state keys are not written out. */
+function unnamedStateOf(source: ts.SourceFile): number[] {
+  const found: number[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isInterfaceDeclaration(node) && node.name.text === 'PluginState') {
+      found.push(...node.members.filter((member) => !namesItsKeys(member)).map((member) => member.getStart(source)));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/**
+ * What Claude Code would refuse in the contract `text`, at `path`, one line each; empty when nothing: each place it
+ * reaches outside itself, then each plugin's state whose keys it does not write out.
+ */
 export function contractFindings(path: string, text: string): string[] {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.ES2023, true, ts.ScriptKind.TS);
-  return reachesOf(source).map(({ at, names }) => {
-    const line = source.getLineAndCharacterOfPosition(at).line + 1;
-    return `${path}:${line}: takes ${names} from outside the contract, which Claude Code refuses: declare the type here and import it from the contract instead`;
-  });
+  const where = (at: number): string => `${path}:${source.getLineAndCharacterOfPosition(at).line + 1}`;
+  return [
+    ...reachesOf(source).map(
+      ({ at, names }) => `${where(at)}: takes ${names} from outside the contract, which Claude Code refuses: declare the type here and import it from the contract instead`,
+    ),
+    ...unnamedStateOf(source).map((at) => `${where(at)}: PluginState holds a state whose keys are not written out, so Claude Code finds none of them: list each key by name`),
+  ];
 }

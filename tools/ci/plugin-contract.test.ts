@@ -42,8 +42,28 @@ describe('plugin contract (T6532)', () => {
     assert.deepEqual(contractFindings(PATH, text), [finding(1, "'node'"), finding(2, "'./a'"), finding(4, "'./b'")]);
   });
 
+  const state = (type: string): string => `type S = { a: number }\ndeclare module 'claude-code' {\n  interface PluginState {\n    p: ${type}\n  }\n}\n`;
+
+  it('passes a plugin state that writes each key out', () => {
+    assert.deepEqual(contractFindings(PATH, state("{ a: S['a']; 'b-c': string }")), []);
+  });
+
+  const unnamed: readonly (readonly [string, string])[] = [
+    ['a mapped type', '{ [K in keyof S]: S[K] }'],
+    ['a type taken by name', 'S'],
+    ['an index signature', '{ [key: string]: number }'],
+    ['a computed key', '{ a: number; [KEY]: number }'],
+  ];
+  for (const [form, type] of unnamed) {
+    it(`names a plugin state given as ${form}`, () => {
+      assert.deepEqual(contractFindings(PATH, state(type)), [
+        `${PATH}:4: PluginState holds a state whose keys are not written out, so Claude Code finds none of them: list each key by name`,
+      ]);
+    });
+  }
+
   for (const path of CONTRACTS) {
-    it(`${path} stands alone`, () => {
+    it(`${path} breaks neither rule`, () => {
       assert.deepEqual(contractFindings(path, readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')), []);
     });
   }

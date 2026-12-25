@@ -84,7 +84,9 @@ Every change ships tests, so the next change cannot break it unnoticed:
   or one of the dock's files; what both front ends need goes in a hooks file off the list.
 - The plugin contract (`types/index.d.ts` of each plugin folder) stands alone: Claude Code refuses one
   that takes a type from another file. `tools/ci/plugin-contract.test.ts` (in `npm test`) names each
-  import by its line: declare the type in the contract, and import it from there in the hooks.
+  import by its line: declare the type in the contract, and import it from there in the hooks. It also
+  fails on a `PluginState` whose keys are not written out one by one, since Claude Code reads their names
+  off the text: a new state key goes in `PaneState` and there.
 - The dedicated UI leaves the repository as one file, `teamrig-ui.json`: `npm run ui:archive` emits
   `ui/` and the hooks it imports with `tsc` (`tsconfig.ui.json`), gives each relative import the
   extension plain Node needs, and writes the scripts by path into one JSON document under
