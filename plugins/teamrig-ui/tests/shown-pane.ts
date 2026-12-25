@@ -7,7 +7,7 @@ import { TIE_HINT } from '../hooks/command'
 import { TaskDetails, type RefPlaces } from '../hooks/details'
 import { DocumentSource } from '../hooks/document-source'
 import { FIRST_MEMO, type KeysMemo } from '../hooks/find-field'
-import { headOf, type Head } from '../hooks/head'
+import { headOf, type FindRow, type Head } from '../hooks/head'
 import { WrapCache } from '../hooks/layout'
 import { LiveRegister } from '../hooks/live'
 import { currentPlace } from '../hooks/nav'
@@ -21,7 +21,7 @@ import { screenOf, type Screen } from '../hooks/screen'
 import { registerPaths, TaskRegisterSource } from '../hooks/source'
 import type { ViewLives } from '../hooks/steps'
 import { fixedCli } from '../hooks/teamrig-cli'
-import type { Snapshot } from '../types'
+import type { PaneSize, Snapshot } from '../types'
 import { bodyColumns, paint, type Frame } from '../ui/paint'
 import { findRowOf, hitOf, ringOrder, stopText } from '../ui/ring'
 import type { Run } from '../ui/run'
@@ -39,8 +39,14 @@ const WEB_TEAM = { team: { id: 'web' }, sessions: ['lead', 'po', 'security'], ro
 /** The readers of the views that read on their own: none, as these specs draw what the register's documents say. */
 const NO_READERS: ViewLives = { sizer: null, tracked: null, logging: null, teaming: null, scheduling: null, tallying: null, replying: null, overviewing: null }
 
-/** The docked pane's size, and the machine's zone: UTC, so every time prints the same on each host. */
-type ShownOptions = { readonly columns?: number; readonly rows?: number; readonly machineZone?: string }
+/** The docked pane's columns and rows, and the machine's zone: UTC, so every time prints the same on each host. */
+type ShownOptions = {
+  readonly columns?: number
+  readonly rows?: number
+  readonly machineZone?: string
+  /** Whether the last session left the pane minimized to its strip; open when absent. */
+  readonly paneSize?: PaneSize
+}
 
 export type ShownPane = {
   /** The drawing as text: each line without the padding cell at its left and the blanks at its right. */
@@ -55,6 +61,8 @@ export type ShownPane = {
   press(key: string): Promise<void>
   /** The key of each stop in the order Tab walks: the head's, then the body's, those the window leaves out too. */
   keys(): Promise<string[]>
+  /** The Find row the head holds: the field's key, the words its round started with, what Enter does; null for none. */
+  field(): Promise<FindRow | null>
   /** Types `words` in the Find field, in place of what it held. */
   type(words: string): Promise<void>
   /** Enter in the Find field over `words`; nothing in a view whose search opens nothing, as in the pane. */
@@ -106,7 +114,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   }
   const details = new TaskDetails(files, refPlaces)
   const refFiles = new RefFileReader(files, refPlaces)
-  const store = new MemoryStore(INITIAL_STATE)
+  const store = new MemoryStore({ ...INITIAL_STATE, size: options.paneSize ?? INITIAL_STATE.size })
   const register = new TaskRegisterSource(files, registerPaths(places.dirs), places.settings, places.team)
   const live = new LiveRegister({
     source: new DocumentSource(register, fixedCli({ kind: 'found', main: 'K/teamrig/dist/cli/main.js' }), { run: fakeRead(disk, () => now) }),
@@ -164,6 +172,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
       await runPress(hit.target.press, depsOf(screen))
     },
     keys: async () => ringOrder((await draw()).frame),
+    field: async () => findRowOf((await draw()).head),
     type: async words => {
       if (findRowOf((await draw()).head) === null) throw new Error('no Find field drawn')
       await typeFind(store, words)

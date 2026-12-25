@@ -2,8 +2,10 @@
 import { expect, test } from 'claude-code/testing'
 import { LABEL_CELLS } from '../hooks/card'
 import { EVENT_VERSION } from '../hooks/core/read/index'
+import { barKeys, KEY_GROUPS } from '../hooks/keys-page'
 import { POLL_MS } from '../hooks/refresher'
 import { cells } from '../hooks/width'
+import { FIND_CLEAR_KEY } from '../ui/paint-head'
 import { HOUR, NOW, S1, createLine, iso, markLine, statusLine, updateLine, verifyingLine, waitingLine, type MemoryFiles } from './fixtures'
 import { CONFIG, EVENTS, INBOX, MARKS, showPane, webFiles, type ShownPane } from './shown-pane'
 
@@ -657,4 +659,230 @@ test("a reference file's line: its page lands on the paragraph that holds it; a 
   await pane.press(toGone)
   expect(await pane.lines()).toContain('Not found. Looked for it at:')
   expect(await pane.lines()).toContain('/work/docs/gone.md')
+})
+
+test('minimized, the mark after the switch is a group of its own: a dim · before it on a shared row, none where it wraps', async () => {
+  const pane = await showPane(webFiles(), { ...WIDE, paneSize: 'minimized' })
+  const mark = 'minimized, press a view'
+  const views = ['Overview', 'Tasks', 'Changes', 'Conversations', 'Inbox (2)', 'Teams', 'Meetings', 'Stats', 'Replies']
+  const buttons = (...labels: string[]) => labels.map(label => `[ ${label} ]`).join(' ')
+
+  expect((await drawnRows(pane)).at(-1)).toBe(`${buttons(...views)} · ${mark}`)
+  const runs = await pane.runs()
+  expect(runs.find(run => run.text.trim() === '·')).toMatchObject({ dim: true })
+  expect(runs.find(run => run.text === mark)).toMatchObject({ dim: true })
+  // In 48 columns the mark fits beside no wrapped row: `[ Meetings ] [ Stats ] [ Replies ]` takes 34 cells of them.
+  pane.resize(50)
+  expect((await drawnRows(pane)).slice(-4)).toEqual([buttons(...views.slice(0, 3)), buttons(...views.slice(3, 6)), buttons(...views.slice(6)), mark])
+  // In 21 columns `· minimized, press a view` fits beside no button: the mark starts a row, with no `·` before it.
+  pane.resize(23)
+  expect(await drawnBy(pane)).not.toMatch(/·/)
+  const narrow = await drawnRows(pane)
+  expect(narrow.slice(0, -1).join('\n')).toBe(
+    ['[ Overview ]', '[ Tasks ] [ Changes ]', '[ Conversations ]', '[ Inbox (2) ]', '[ Teams ]', '[ Meetings ]', '[ Stats ] [ Replies ]'].join('\n'),
+  )
+  expect(narrow.at(-1)).toMatch(/^minimized, press a/)
+})
+
+test('typing in the Find field draws the matches; Enter opens the one match and leaves more to the ring, back returns, clear or an empty field closes the search', async () => {
+  const pane = await showPane(filesOf(CHAIN))
+  expect(await pane.field()).toMatchObject({ key: 'find', text: '', submitLabel: 'open' })
+  expect(await pane.hotkey('find-key')).toBe('s')
+  expect(await pane.keys()).not.toContain(FIND_CLEAR_KEY)
+  expect(await pane.keys()).toContain('next:T52')
+
+  await pane.type('etl the')
+  // Typing starts no round: the same key, the same empty text, so an engine keeps every key typed in it.
+  expect(await pane.field()).toMatchObject({ key: 'find', text: '', submitLabel: 'to the results' })
+  expect(await pane.keys()).toContain(FIND_CLEAR_KEY)
+  // The count, then the active matches in plan order, each a press with a dim line of whose it is.
+  expect((await drawnRows(pane)).slice(4)).toEqual([
+    's: Find id, title, owner, note… [ clear ]',
+    'Keys are elsewhere',
+    '[ mine ] [ all ] · [ done › ] · k: keys',
+    '',
+    '2 tasks match',
+    '',
+    '○ T58  Read the source',
+    "       etl's",
+    '',
+    '○ T50  Load the feed',
+    "       etl's",
+  ])
+  // The words that matched underlined: `the` in the title, `etl` in the dim line of whose it is.
+  const matched = (await pane.runs()).filter(run => run.underline)
+  expect(matched.map(run => [run.text, run.dim])).toEqual([
+    ['the', false],
+    ['etl', true],
+    ['the', false],
+    ['etl', true],
+  ])
+
+  // Two matches: Enter opens no page.
+  await pane.enter('etl the')
+  expect(await pane.keys()).not.toContain('back')
+  expect(await pane.field()).toMatchObject({ key: 'find', text: '' })
+  // A press on a result: its page, under a fresh field, empty, as typing there opens a search past the page.
+  await pane.press('search:T50')
+  expect(await pane.lines()).toContain('○ T50  Load the feed')
+  expect(await pane.keys()).toContain('back')
+  expect(await pane.field()).toMatchObject({ key: 'find:1', text: '' })
+
+  // Back on the search, a fresh field holding its words.
+  await pane.press('back')
+  expect(await pane.field()).toMatchObject({ key: 'find:2', text: 'etl the' })
+  expect(await pane.lines()).toContain('Tasks › Search "etl the" › T50')
+  await pane.press('search:T58')
+  expect(await pane.lines()).toContain('○ T58  Read the source')
+  await pane.press('back')
+  expect(await pane.field()).toMatchObject({ key: 'find:4', text: 'etl the' })
+
+  await pane.press(FIND_CLEAR_KEY)
+  expect(await pane.field()).toMatchObject({ key: 'find:5', text: '' })
+  expect(await pane.keys()).not.toContain(FIND_CLEAR_KEY)
+  expect(await pane.keys()).toContain('next:T52')
+
+  await pane.type('nothing-here')
+  expect(await drawnBy(pane)).toMatch(/^Nothing matches./m)
+  await pane.type('')
+  expect(await pane.field()).toMatchObject({ key: 'find:5', text: '' })
+  expect(await pane.keys()).toContain('next:T52')
+
+  // mine or all from a search shows the list alone, under a fresh, empty field.
+  await pane.type('etl')
+  await pane.press('all')
+  expect(await pane.field()).toMatchObject({ key: 'find:6', text: '' })
+  expect(await pane.keys()).not.toContain(FIND_CLEAR_KEY)
+
+  // Enter on words one task matches opens its page.
+  await pane.enter('feed')
+  expect(await pane.lines()).toContain('○ T50  Load the feed')
+  expect(await pane.keys()).toContain('back')
+})
+
+/** CHAIN with a task of po's done today and one dropped last week. */
+const FINISHED = [
+  ...CHAIN,
+  createLine('T7', { owner: 'po', by: 'po', at: NOW - 120 * HOUR, title: 'Fix the loader' }),
+  statusLine('T7', 'po', NOW - 2 * HOUR, 'done', 'fed the loader'),
+  createLine('T9', { owner: 'po', by: 'po', at: NOW - 120 * HOUR, title: 'Feed the pages' }),
+  statusLine('T9', 'po', NOW - 96 * HOUR, 'dropped', 'folded into the feed'),
+]
+
+test('done (h) opens the Done page at the week of now; prev (p) and next (l) step weeks; a row opens its page; back returns', async () => {
+  const pane = await showPane(filesOf(FINISHED))
+  expect(await pane.stop('done-page')).toBe('[ done › ]')
+  expect(await pane.hotkey('done-page')).toBe('h')
+
+  await pane.press('done-page')
+  expect(await pane.hotkey('prev')).toBe('p')
+  // The newest week has no next: dim words, no press.
+  expect(await pane.keys()).not.toContain('next')
+  expect((await pane.runs()).find(run => run.text === 'next ›')).toMatchObject({ dim: true })
+  const today = [
+    'Done · po · 1 done · 0 dropped',
+    '',
+    '▾ Today so far · Tue 10-13 · 1 done',
+    '  Owner asked (1)',
+    '    ✓ T7  Fix the loader               12:00 UTC',
+  ]
+  expect(await drawnRows(pane)).toEqual([
+    ...PAGE_TOP,
+    '[ ‹ back ]  forward ›',
+    'Tasks › Done 10-13',
+    '─'.repeat(COLUMNS),
+    '',
+    '[ ‹ prev ]  week of Tue 10-13  next ›',
+    '',
+    ...today,
+  ])
+
+  // The week before: the tasks' week tag is Tuesday's, so the weeks are; T9 dropped on Friday, in a group that starts closed.
+  await pane.press('prev')
+  expect(await drawnBy(pane)).toMatch(/week of Tue 10-06/)
+  expect(await pane.lines()).toContain('▾ Fri 10-09 · 0 done')
+  expect(await pane.keys()).not.toContain('done-page:T9')
+
+  // A press opens the group, and a row opens its task's page; back returns to the week it was opened from, still open.
+  await pane.press('done-group:2026-10-09:dropped')
+  await pane.press('done-page:T9')
+  expect(await pane.lines()).toContain('✗ T9  Feed the pages')
+  await pane.press('back')
+  expect(await drawnBy(pane)).toMatch(/week of Tue 10-06/)
+  expect(await pane.keys()).toContain('done-page:T9')
+
+  // The oldest week: no prev, and where the pane stops holding finished tasks.
+  await pane.press('prev')
+  expect(await pane.keys()).not.toContain('prev')
+  expect((await pane.runs()).find(run => run.text === '‹ prev')).toMatchObject({ dim: true })
+  expect(await pane.stop('next')).toBe('[ next › ]')
+  expect(await pane.hotkey('next')).toBe('l')
+  expect(await drawnBy(pane)).toMatch(/week of Tue 09-29/)
+  expect(await drawnBy(pane)).toMatch(/^The pane holds tasks finished since Mon/m)
+
+  await pane.press('next')
+  await pane.press('next')
+  expect(await drawnBy(pane)).toMatch(/week of Tue 10-13/)
+  // A step changes the week in place: back returns to the list, which keeps the head while the places ahead stay, the
+  // Done page and T9's (forward returns to them).
+  await pane.press('back')
+  expect(await pane.lines()).toContain('Tasks › Done 10-13 › T9')
+  expect(await drawnBy(pane)).not.toMatch(/week of/)
+  expect(await pane.keys()).toContain('next:T52')
+})
+
+test('keys (k) opens the Keys page, every key the pane answers in a grid at the body width under Tasks › Keys; back returns', async () => {
+  const pane = await showPane(filesOf(CHAIN))
+  expect(await pane.hotkey('keys')).toBe('k')
+
+  await pane.press('keys')
+  const pair = (left: string, right: string) => `${left.padEnd(18)}${right}`
+  expect(await drawnRows(pane)).toEqual([
+    ...PAGE_TOP,
+    '[ ‹ back ]  forward ›',
+    'Tasks › Keys',
+    '─'.repeat(COLUMNS),
+    '',
+    pair('z  Overview', 't  Tasks'),
+    pair('d  Changes', 'g  Conversations'),
+    pair('u  Inbox', 'e  Teams'),
+    pair('j  Meetings', 'r  Stats'),
+    'x  Replies',
+    '',
+    pair('s  Find', 'm  mine'),
+    pair('a  all', 'h  done'),
+    pair('c  close cards', 'k  keys'),
+    '',
+    pair('b  back', 'f  forward'),
+    pair('p  week before', 'l  week after'),
+    '',
+    'o v w i n  only that status; again shows all',
+  ])
+
+  // Pressed again it stays; back returns to the list, the Keys page a step ahead.
+  await pane.press('keys')
+  await pane.press('back')
+  expect(await pane.keys()).toContain('next:T52')
+  expect(await pane.lines()).toContain('Tasks › Keys')
+})
+
+test("the Keys page names every key a button of the pane answers, and each key it names but the status bar's is drawn", async () => {
+  const pane = await showPane(filesOf(FINISHED))
+  const seen = new Set<string>()
+  const look = async () => {
+    for (const key of await pane.keys()) {
+      const hotkey = await pane.hotkey(key)
+      if (hotkey !== null) seen.add(hotkey)
+    }
+  }
+  await look()
+  // A card open (close cards), the Done page (back, prev), the week before (next), the list again (forward), then
+  // each other view.
+  for (const key of ['next:T52', 'done-page', 'prev', 'back', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies']) {
+    await pane.press(key)
+    await look()
+  }
+  const named = KEY_GROUPS.flatMap(group => group.entries.map(entry => entry.key))
+  expect([...seen].filter(key => !named.includes(key) && !barKeys().split(' ').includes(key))).toEqual([])
+  expect(named.filter(key => !seen.has(key))).toEqual([])
 })

@@ -3,7 +3,6 @@ import type { AbovePromptProps, Answer, FsEntry, FsStat, On, SessionVersion, UiF
 import { expect, mock, test, type Mounted, type TestEngine } from 'claude-code/testing'
 import { BANNER_FILL_KEY, BANNER_KEY, BANNER_OPEN_KEY, BANNER_OPEN_LABEL, NOTHING_CURRENT, PREVIOUS_ALL_KEY, PREVIOUS_ALL_LABEL, PREVIOUS_FRAME_KEY, PREVIOUS_HEAD_KEY, PREVIOUS_KEY, PREVIOUS_LABEL, PREVIOUS_OPEN_KEY, PREVIOUS_PRESS_KEY } from '../hooks/banner'
 import { READ_EVERY_MS } from '../hooks/document-source'
-import { barKeys, KEY_GROUPS } from '../hooks/keys-page'
 import { LOOK_MS } from '../hooks/index-watch'
 import { POLL_MS } from '../hooks/live'
 import { DOCUMENTS_FOLDER, INDEX_FILE } from '../hooks/published-documents'
@@ -636,19 +635,6 @@ function keyedNode(node: unknown, key: string): unknown {
   return null
 }
 
-/**
- * The items on each row of the packed header part keyed `key` (a column Box of row Boxes), row by row: each by its
- * key, a Text, which keeps none, by its words.
- */
-function rowItems(node: unknown, key: string): (string | null)[][] {
-  const nameOf = (item: unknown): string | null => {
-    const props = propsOf(item)
-    if (props !== null && 'key' in props && typeof props.key === 'string') return props.key
-    return typeOf(item) === 'Text' ? screenOf(item).join('\n') : null
-  }
-  return childrenOf(keyedNode(node, key)).map(row => childrenOf(row).map(nameOf))
-}
-
 const FOCUSABLE = new Set(['Button', 'Input', 'Select'])
 
 /** A drawing's focusable elements (Button, Input, Select) in drawing order, by tag and key: the engine's focus ring is an index into them. */
@@ -1091,7 +1077,9 @@ test('a session starts minimized when the last one was left so: one row, docked 
   ]
   for (const { props, texts } of strips) {
     await pane.redraw(props)
-    expect((await pane.findAll({ type: 'Text' })).map(found => found.text)).toEqual(texts)
+    const drawn = await pane.findAll({ type: 'Text' })
+    expect(drawn.map(found => found.text)).toEqual(texts)
+    for (const found of drawn) expect(found).toMatchObject({ props: { dimColor: true } })
     expect(buttonKeys(await pane.drawn())).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies'])
   }
   // The strip counts the unread lines too.
@@ -1101,28 +1089,6 @@ test('a session starts minimized when the last one was left so: one row, docked 
   await pane.press({ key: 'tasks' })
   expect(await pane.find({ text: /Ship the task pane/ })).toBeDefined()
   expect(store.get('paneSize')).toBe('open')
-})
-
-test('minimized, the mark after the switch is a group of its own: a dim · before it on a shared row, none where it wraps', async ($, on) => {
-  await start(on, { paneSize: 'minimized' })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-
-  const mark = 'minimized, press a view'
-  expect(rowItems(await pane.drawn(), 'switch')).toEqual([['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', '·', mark]])
-  expect(await pane.find({ type: 'Text', text: /^·$/ })).toMatchObject({ props: { dimColor: true } })
-  expect(await pane.find({ type: 'Text', text: mark })).toMatchObject({ props: { dimColor: true } })
-  // In 48 columns the mark fits beside no wrapped row: `[ Meetings ] [ Stats ] [ Replies ]` takes 34 cells of them.
-  await pane.redraw(PANE_PROPS)
-  expect(rowItems(await pane.drawn(), 'switch')).toEqual([
-    ['overview', 'tasks', 'changes'],
-    ['log', 'inbox', 'team'],
-    ['meetings', 'stats', 'replies'],
-    [mark],
-  ])
-  // In 21 columns `· minimized, press a view` fits beside no button: the mark starts a row, with no `·` before it.
-  await pane.redraw({ ...PANE_PROPS, bodyColumns: 23 })
-  expect(rowItems(await pane.drawn(), 'switch')).toEqual([['overview'], ['tasks', 'changes'], ['log'], ['inbox'], ['team'], ['meetings'], ['stats', 'replies'], [mark]])
 })
 
 /** The band above the prompt (AbovePrompt) as the terminal raises it with no survey up. */
@@ -2295,45 +2261,40 @@ test("the switch's Inbox button counts the unread lines and opens the Inbox view
   expect(await drawsLine(pane, /^lead · 13:00 UTC$/)).toBe(true)
 })
 
-test('the dock always draws the Find field, s moving the focus into it; each change draws the matches, Enter opens the one match or moves to the first of more, back returns, clear or an empty field closes the search', async ($, on) => {
+test('the Find field, the Done page and the Keys page as the engine draws them: the field keeps its key, its text and its index among the focusable elements as the person types; inline there is none of them', async ($, on) => {
   const { disk } = await start(on)
-  disk.write(EVENTS, CHAIN)
+  disk.write(EVENTS, [
+    ...CHAIN,
+    createLine('T7', { owner: 'po', by: 'po', at: NOW - 120 * HOUR, title: 'Fix the loader' }),
+    statusLine('T7', 'po', NOW - 2 * HOUR, 'done', 'fed the loader'),
+  ])
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
   let drawn = await pane.drawn()
-  // On the list, empty, under the switch; it never takes the focus by itself, so the pane's hotkeys stay live.
+  const indexes = [fieldIndex(drawn)]
+  // The field never takes the focus by itself, so the pane's hotkeys stay live.
   expect(keyedProps(drawn, 'find')).toMatchObject({ placeholder: 'id, title, owner, note…', value: '', submitLabel: 'open' })
   expect('autoFocus' in (keyedProps(drawn, 'find') ?? {})).toBe(false)
   expect(keyedProps(drawn, 'find-key')).toMatchObject({ label: 'Find', plain: true, hotkey: 's' })
-  expect(buttonKeys(drawn)).not.toContain('clear')
-  expect(buttonKeys(drawn)).toContain('next:T52')
-  // s reaches the Find label. Its move of the ring into the field ($.ui.focus), as Enter's and clear's below, is refused
-  // here: the kit answers no plugin's own move, so the test of the line under the field raises those landings itself.
+  expect(keyedProps(drawn, 'done-page')).toMatchObject({ label: 'done ›', hotkey: 'h', variant: 'secondary' })
+  expect(keyedProps(drawn, 'keys')).toMatchObject({ label: 'keys', hotkey: 'k', plain: true })
+  // s reaches the Find label. Its move of the ring into the field ($.ui.focus), as Enter's below, is refused here: the
+  // kit answers no plugin's own move, so the test of the line under the field raises those landings itself.
   expect(await pane.press({ key: 'find-key' })).toMatchObject({ element: 'find-key' })
 
+  // A card open shows close cards; the first key typed opens a search, which hides it and shows clear.
+  await pane.press({ key: 'next:T52' })
+  drawn = await pane.drawn()
+  expect(buttonKeys(drawn)).toContain('close-cards')
+  indexes.push(fieldIndex(drawn))
   await pane.input({ key: 'find', text: 'etl the', kind: 'change' })
   drawn = await pane.drawn()
+  expect(buttonKeys(drawn)).not.toContain('close-cards')
+  expect(buttonKeys(drawn)).toContain('clear')
+  indexes.push(fieldIndex(drawn))
   // Typing never draws the field again: the same key, the same empty text, so the engine keeps every key typed in it.
   expect(drawnField(drawn)).toEqual({ key: 'find', value: '' })
-  // The count, then the active matches in plan order, each a press with a dim line of whose it is; the Find field draws
-  // no words.
-  expect(screenOf(drawn)).toEqual([
-    ' [web] po',
-    ' Overview Tasks Changes',
-    ' Conversations Inbox (2) Teams',
-    ' Meetings Stats Replies',
-    ' Find  clear',
-    ' Keys go to Claude · click the field to search',
-    ' mine all · done › · keys',
-    '',
-    ' 2 tasks match',
-    '',
-    ' ○ T58  Read the source',
-    "        etl's",
-    '',
-    ' ○ T50  Load the feed',
-    "        etl's",
-  ])
+  expect(keyedProps(drawn, 'find')).toMatchObject({ submitLabel: 'to the results' })
   // The words that matched underlined: `the` in the title, `etl` in the dim line of whose it is.
   expect(childrenOf(keyedNode(drawn, 'search:T50'))).toEqual([
     {
@@ -2350,85 +2311,50 @@ test('the dock always draws the Find field, s moving the focus into it; each cha
       ],
     },
   ])
-
   // Two matches: Enter moves the ring onto the first result (refused here, as s's move), and opens no page.
-  expect(keyedProps(drawn, 'find')).toMatchObject({ submitLabel: 'to the results' })
   await pane.input({ key: 'find', text: 'etl the' })
   drawn = await pane.drawn()
   expect(keyedNode(drawn, 'page-head')).toBe(null)
   expect(drawnField(drawn)).toEqual({ key: 'find', value: '' })
-  // A press on a result, as Enter on it: its page.
-  await pane.press({ key: 'search:T50' })
-  drawn = await pane.drawn()
-  expect(await pane.find({ type: 'Text', text: /^○ T50  Load the feed$/ })).toBeDefined()
-  expect(keyedNode(drawn, 'page-head')).not.toBe(null)
-  // A page draws a fresh field, empty: typing there opens a search past the page.
-  expect(drawnField(drawn)).toEqual({ key: 'find:1', value: '' })
 
-  await pane.press({ key: 'back' })
-  drawn = await pane.drawn()
-  // Back on the search, a fresh field holding its words.
-  expect(drawnField(drawn)).toEqual({ key: 'find:2', value: 'etl the' })
-  expect(screenOf(keyedNode(drawn, 'trail'))).toEqual(['Tasks › Search "etl the" › T50'])
-  await pane.press({ key: 'search:T58' })
-  expect(await pane.find({ type: 'Text', text: /^○ T58  Read the source$/ })).toBeDefined()
-  await pane.press({ key: 'back' })
-  expect(drawnField(await pane.drawn())).toEqual({ key: 'find:4', value: 'etl the' })
-
-  await pane.press({ key: 'clear' })
-  drawn = await pane.drawn()
-  expect(drawnField(drawn)).toEqual({ key: 'find:5', value: '' })
-  expect(buttonKeys(drawn)).not.toContain('clear')
-  expect(buttonKeys(drawn)).toContain('next:T52')
-
-  await pane.input({ key: 'find:5', text: 'nothing-here', kind: 'change' })
-  expect(await pane.find({ type: 'Text', text: /^Nothing matches./ })).toBeDefined()
-  await pane.input({ key: 'find:5', text: '', kind: 'change' })
-  drawn = await pane.drawn()
-  expect(drawnField(drawn)).toEqual({ key: 'find:5', value: '' })
-  expect(buttonKeys(drawn)).toContain('next:T52')
-
-  // mine or all from a search shows the list alone, under a fresh, empty field.
-  await pane.input({ key: 'find:5', text: 'etl', kind: 'change' })
-  await pane.press({ key: 'all' })
-  drawn = await pane.drawn()
-  expect(drawnField(drawn)).toEqual({ key: 'find:6', value: '' })
-  expect(buttonKeys(drawn)).not.toContain('clear')
-
-  // Inline, where no page shows, there is no field.
-  await pane.redraw({ ...PANE_PROPS, placement: 'inline' })
-  drawn = await pane.drawn()
-  expect(keyedNode(drawn, 'find')).toBe(null)
-  expect(buttonKeys(drawn)).not.toContain('find-key')
-})
-
-test('the Find field keeps its index among the focusable elements on the list, with a card open, in a search, on a page and on the Done page, so the focus ring stays in it as the person types', async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(EVENTS, CHAIN)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  const indexes = [fieldIndex(await pane.drawn())]
-  // A card open shows close cards; the first key typed opens a search, which hides it and shows clear.
-  await pane.press({ key: 'next:T52' })
-  let drawn = await pane.drawn()
-  expect(buttonKeys(drawn)).toContain('close-cards')
-  indexes.push(fieldIndex(drawn))
-  await pane.input({ key: 'find', text: 'e', kind: 'change' })
-  drawn = await pane.drawn()
-  expect(buttonKeys(drawn)).not.toContain('close-cards')
-  expect(buttonKeys(drawn)).toContain('clear')
-  indexes.push(fieldIndex(drawn))
-  // Enter on words one task matches opens its page.
+  // Enter on words one task matches opens its page, under a fresh field; back on the search, a fresh one holds its words.
   await pane.input({ key: 'find', text: 'feed' })
   drawn = await pane.drawn()
   expect(keyedNode(drawn, 'page-head')).not.toBe(null)
+  expect(drawnField(drawn)).toEqual({ key: 'find:1', value: '' })
   indexes.push(fieldIndex(drawn))
+  await pane.press({ key: 'back' })
+  expect(drawnField(await pane.drawn())).toEqual({ key: 'find:2', value: 'feed' })
+
   await pane.press({ key: 'done-page' })
   drawn = await pane.drawn()
   expect(keyedNode(drawn, 'week-steps')).not.toBe(null)
   indexes.push(fieldIndex(drawn))
+  expect(keyedProps(drawn, 'done-page')).toMatchObject({ variant: 'primary' })
+  expect(keyedProps(drawn, 'prev')).toMatchObject({ label: '‹ prev', hotkey: 'p' })
+  expect(await pane.find({ type: 'Text', text: /^next ›$/ })).toMatchObject({ props: { dimColor: true } })
   // After Overview, Tasks, Changes, Log, Inbox, Teams, Meetings, Stats, Replies and s: Find.
   expect(indexes).toEqual([10, 10, 10, 10, 10])
+  // A dock too short to keep the header still draws the page in the engine's window: its list stays as tight.
+  await pane.redraw({ ...PANE_PROPS, scroll: { offset: 0, bodyRows: 12 } })
+  expect(screenOf(await pane.drawn()).slice(-5)).toEqual([
+    ' Done · po · 1 done · 0 dropped',
+    '',
+    ' ▾ Today so far · Tue 10-13 · 1 done',
+    '   Owner asked (1)',
+    '     ✓ T7  Fix the loader               12:00 UTC',
+  ])
+  await pane.redraw(PANE_PROPS)
+
+  // The Keys page ends with the keys that are Claude Code's own.
+  await pane.press({ key: 'keys' })
+  expect(screenOf(await pane.drawn()).slice(-4)).toEqual(['', ' ctrl+x tab, or a click: keys to the pane', ' Esc: keys back to Claude', ' ctrl+x x, or ✕: minimize the pane'])
+
+  // Inline, where no page shows, there is no field, no Done page and no Keys page.
+  await pane.redraw({ ...PANE_PROPS, placement: 'inline' })
+  drawn = await pane.drawn()
+  expect(keyedNode(drawn, 'find')).toBe(null)
+  for (const key of ['find-key', 'done-page', 'keys']) expect(buttonKeys(drawn)).not.toContain(key)
 })
 
 test("the line under the Find field says where the keys go: to Claude's prompt, to the pane, typed into the search, or on a result", async ($, on) => {
@@ -2529,180 +2455,6 @@ test("the line under the Find field says where the keys go: to Claude's prompt, 
   // Inline, where no field is drawn, no line either.
   await pane.redraw({ ...HELD, placement: 'inline' })
   expect(await keysLine()).toBe(null)
-})
-
-test('done (h) opens the Done page at the week of now; prev (p) and next (l) step weeks; a row opens its page; back returns', async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(EVENTS, [
-    ...CHAIN,
-    createLine('T7', { owner: 'po', by: 'po', at: NOW - 120 * HOUR, title: 'Fix the loader' }),
-    statusLine('T7', 'po', NOW - 2 * HOUR, 'done', 'fed the loader'),
-    createLine('T9', { owner: 'po', by: 'po', at: NOW - 120 * HOUR, title: 'Feed the pages' }),
-    statusLine('T9', 'po', NOW - 96 * HOUR, 'dropped', 'folded into the feed'),
-  ])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  expect(keyedProps(await pane.drawn(), 'done-page')).toMatchObject({ label: 'done ›', hotkey: 'h', variant: 'secondary' })
-
-  await pane.press({ key: 'done-page' })
-  let drawn = await pane.drawn()
-  expect(keyedProps(drawn, 'done-page')).toMatchObject({ variant: 'primary' })
-  expect(keyedProps(drawn, 'prev')).toMatchObject({ label: '‹ prev', hotkey: 'p' })
-  // The newest week has no next: dim words, no press.
-  expect(buttonKeys(drawn)).not.toContain('next')
-  expect(await pane.find({ type: 'Text', text: /^next ›$/ })).toMatchObject({ props: { dimColor: true } })
-  expect(screenOf(drawn)).toEqual([
-    ' [web] po',
-    ' Overview Tasks Changes',
-    ' Conversations Inbox (2) Teams',
-    ' Meetings Stats Replies',
-    ' Find',
-    ' Keys go to Claude · click the field to search',
-    ' mine all · done › · keys',
-    '',
-    ' ‹ back  forward ›',
-    ' Tasks › Done 10-13',
-    ` ${'─'.repeat(48)}`,
-    '',
-    ' ‹ prev  week of Tue 10-13  next ›',
-    '',
-    ' Done · po · 1 done · 0 dropped',
-    '',
-    ' ▾ Today so far · Tue 10-13 · 1 done',
-    '   Owner asked (1)',
-    '     ✓ T7  Fix the loader               12:00 UTC',
-  ])
-
-  // A dock too short to keep the header still draws the page in the engine's window: its list stays as tight.
-  await pane.redraw({ ...PANE_PROPS, scroll: { offset: 0, bodyRows: 12 } })
-  expect(screenOf(await pane.drawn()).slice(-5)).toEqual([
-    ' Done · po · 1 done · 0 dropped',
-    '',
-    ' ▾ Today so far · Tue 10-13 · 1 done',
-    '   Owner asked (1)',
-    '     ✓ T7  Fix the loader               12:00 UTC',
-  ])
-  await pane.redraw(PANE_PROPS)
-
-  // The week before: the tasks' week tag is Tuesday's, so the weeks are; T9 dropped on Friday, in a group that starts closed.
-  await pane.press({ key: 'prev' })
-  expect(await pane.find({ type: 'Text', text: /^week of Tue 10-06$/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^▾ Fri 10-09 · 0 done$/ })).toBeDefined()
-  expect(buttonKeys(await pane.drawn())).not.toContain('done-page:T9')
-
-  // A press opens the group, and a row opens its task's page; back returns to the week it was opened from, still open.
-  await pane.press({ key: 'done-group:2026-10-09:dropped' })
-  await pane.press({ key: 'done-page:T9' })
-  expect(await pane.find({ type: 'Text', text: /^✗ T9  Feed the pages$/ })).toBeDefined()
-  await pane.press({ key: 'back' })
-  expect(await pane.find({ type: 'Text', text: /^week of Tue 10-06$/ })).toBeDefined()
-  expect(buttonKeys(await pane.drawn())).toContain('done-page:T9')
-
-  // The oldest week: no prev, and where the pane stops holding finished tasks.
-  await pane.press({ key: 'prev' })
-  drawn = await pane.drawn()
-  expect(buttonKeys(drawn)).not.toContain('prev')
-  expect(await pane.find({ type: 'Text', text: /^‹ prev$/ })).toMatchObject({ props: { dimColor: true } })
-  expect(keyedProps(drawn, 'next')).toMatchObject({ label: 'next ›', hotkey: 'l' })
-  expect(await pane.find({ type: 'Text', text: /^week of Tue 09-29$/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^The pane holds tasks finished since Mon/ })).toBeDefined()
-
-  await pane.press({ key: 'next' })
-  await pane.press({ key: 'next' })
-  expect(await pane.find({ type: 'Text', text: /^week of Tue 10-13$/ })).toBeDefined()
-  // A step changes the week in place: back returns to the list.
-  await pane.press({ key: 'back' })
-  drawn = await pane.drawn()
-  // The list keeps the head while the places ahead stay, the Done page and T9's (forward returns to them).
-  expect(screenOf(keyedNode(drawn, 'trail'))).toEqual(['Tasks › Done 10-13 › T9'])
-  expect(keyedNode(drawn, 'week-steps')).toBe(null)
-  expect(buttonKeys(drawn)).toContain('next:T52')
-
-  // Inline, where no page shows, there is no Done page.
-  await pane.redraw({ ...PANE_PROPS, placement: 'inline' })
-  expect(buttonKeys(await pane.drawn())).not.toContain('done-page')
-})
-
-/** The hotkeys of a drawing's buttons, in drawing order. */
-function hotkeysOf(node: unknown): string[] {
-  const props = propsOf(node)
-  const own = typeOf(node) === 'Button' && props !== null && 'hotkey' in props && typeof props.hotkey === 'string' ? [props.hotkey] : []
-  return [...own, ...childrenOf(node).flatMap(hotkeysOf)]
-}
-
-test('keys (k) opens the Keys page, every key the pane answers in a grid at the body width under Tasks › Keys; back returns; inline there is none', async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(EVENTS, CHAIN)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  expect(keyedProps(await pane.drawn(), 'keys')).toMatchObject({ label: 'keys', hotkey: 'k', plain: true })
-
-  await pane.press({ key: 'keys' })
-  expect(screenOf(await pane.drawn())).toEqual([
-    ' [web] po',
-    ' Overview Tasks Changes',
-    ' Conversations Inbox (2) Teams',
-    ' Meetings Stats Replies',
-    ' Find',
-    ' Keys go to Claude · click the field to search',
-    ' mine all · done › · keys',
-    '',
-    ' ‹ back  forward ›',
-    ' Tasks › Keys',
-    ` ${'─'.repeat(PANE_PROPS.bodyColumns - 2)}`,
-    '',
-    ` ${'z  Overview'.padEnd(18)}t  Tasks`,
-    ` ${'d  Changes'.padEnd(18)}g  Conversations`,
-    ` ${'u  Inbox'.padEnd(18)}e  Teams`,
-    ` ${'j  Meetings'.padEnd(18)}r  Stats`,
-    ' x  Replies',
-    '',
-    ` ${'s  Find'.padEnd(18)}m  mine`,
-    ` ${'a  all'.padEnd(18)}h  done`,
-    ` ${'c  close cards'.padEnd(18)}k  keys`,
-    '',
-    ` ${'b  back'.padEnd(18)}f  forward`,
-    ` ${'p  week before'.padEnd(18)}l  week after`,
-    '',
-    ' o v w i n  only that status; again shows all',
-    '',
-    ' ctrl+x tab, or a click: keys to the pane',
-    ' Esc: keys back to Claude',
-    ' ctrl+x x, or ✕: minimize the pane',
-  ])
-
-  // Pressed again it stays; back returns to the list, the Keys page a step ahead.
-  await pane.press({ key: 'keys' })
-  await pane.press({ key: 'back' })
-  const drawn = await pane.drawn()
-  expect(buttonKeys(drawn)).toContain('next:T52')
-  expect(screenOf(keyedNode(drawn, 'trail'))).toEqual(['Tasks › Keys'])
-
-  await pane.redraw({ ...PANE_PROPS, placement: 'inline' })
-  expect(buttonKeys(await pane.drawn())).not.toContain('keys')
-})
-
-test("the Keys page names every key a button of the pane answers, and each key it names but the status bar's is drawn", async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(EVENTS, [
-    ...CHAIN,
-    createLine('T7', { owner: 'po', by: 'po', at: NOW - 120 * HOUR, title: 'Fix the loader' }),
-    statusLine('T7', 'po', NOW - 2 * HOUR, 'done', 'fed the loader'),
-    createLine('T9', { owner: 'po', by: 'po', at: NOW - 120 * HOUR, title: 'Feed the pages' }),
-    statusLine('T9', 'po', NOW - 96 * HOUR, 'dropped', 'folded into the feed'),
-  ])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  const seen = new Set(hotkeysOf(await pane.drawn()))
-  // A card open (close cards), the Done page (back, prev), the week before (next), the list again (forward), then
-  // each other view.
-  for (const key of ['next:T52', 'done-page', 'prev', 'back', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies']) {
-    await pane.press({ key })
-    for (const hotkey of hotkeysOf(await pane.drawn())) seen.add(hotkey)
-  }
-  const named = KEY_GROUPS.flatMap(group => group.entries.map(entry => entry.key))
-  expect([...seen].filter(key => !named.includes(key) && !barKeys().split(' ').includes(key))).toEqual([])
-  expect(named.filter(key => !seen.has(key))).toEqual([])
 })
 
 /** A scheduled meeting as `teamrig meeting list --all --json` prints it: an hour from now, with web, on T1. */
