@@ -6,6 +6,7 @@ import { lineHash } from '../hooks/line-hash'
 import { treeOf, type PlanTree } from '../hooks/plan-tree'
 import type { StoredSpend } from '../hooks/core/read/index'
 import type { FileStamp, Files } from '../hooks/source'
+import type { LogDirEntry } from '../hooks/turn-log'
 import { zoneNamed, type Clock } from '../hooks/zone'
 import type { DrawnSettings, FoldSnapshot, Snapshot, TaskRow, TeamLeads, TeamSettings, WaitRow } from '../types'
 import { NO_SPEND, type FoldGoals } from './fold-tree'
@@ -231,6 +232,18 @@ export class MemoryFiles implements Files {
   async stamp(path: string): Promise<FileStamp | null> {
     this.stamped.push(path)
     return this.stamps.get(path) ?? null
+  }
+
+  /** What lies right under `dir`; null when nothing does, as a missing folder lists. */
+  async list(dir: string): Promise<LogDirEntry[] | null> {
+    const prefix = `${dir}/`
+    const entries = new Map<string, LogDirEntry>()
+    for (const [path, stamp] of this.stamps) {
+      if (!path.startsWith(prefix)) continue
+      const [name = '', ...deeper] = path.slice(prefix.length).split('/')
+      entries.set(name, deeper.length > 0 ? { name, kind: 'dir', size: 0, mtimeMs: 0 } : { name, kind: 'file', ...stamp })
+    }
+    return entries.size === 0 ? null : [...entries.values()]
   }
 
   async read(path: string): Promise<string> {

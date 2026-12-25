@@ -480,9 +480,12 @@ const CHAIN = [
   createLine('T50', { owner: 'etl', by: 'lead', at: NOW - HOUR, title: 'Load the feed', taskKeys: { after: ['T58'] } }),
   createLine('T58', { owner: 'etl', by: 'lead', at: NOW - 72 * HOUR, title: 'Read the source' }),
 ]
+/** The switch's buttons, in the order drawn. */
+const SWITCH_KEYS = ['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies']
 /** The stops of the switch, the Find field and the mode buttons, `cards` being the close cards button's when one is open. */
 const headKeys = (...cards: string[]) => [
-  ...['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'find-key', 'find', 'mine', 'all', 'done-page'],
+  ...SWITCH_KEYS,
+  ...['find-key', 'find', 'mine', 'all', 'done-page'],
   ...cards,
   'keys',
 ]
@@ -1163,4 +1166,139 @@ test('the six sections after Flow draw folded, each header alone answering; a pr
   expect(await drawsLine(pane, /^▾ People · done in 7 d · 1 session$/)).toBe(true)
   await pressFrom(pane, 'stats:session:web/api:')
   expect(await drawsLine(pane, /^Scope {2}web {2}\[api ×\]$/)).toBe(true)
+})
+
+const TURN_LOG = `${TEAMS}/web/state/turn-log`
+const LEAD_HOUR = `${TURN_LOG}/lead/2026-10-13T13.jsonl`
+const API_HOUR = `${TURN_LOG}/api/2026-10-13T13.jsonl`
+
+/** A turn log line as teamrig writes it, `minutes` before NOW. */
+function turnLine(minutes: number, kind: 'prompt' | 'reply' | 'clear', text: string): string {
+  return JSON.stringify({ v: 1, at: iso(NOW - minutes * 60_000), kind, text, claude: 'c-1' })
+}
+
+/** What api's log holds: a prompt, its reply, a clear. */
+const API_LINES = [turnLine(40, 'prompt', 'Ship the log view'), turnLine(39, 'reply', 'Shipped it'), turnLine(38, 'clear', 'context cleared (/clear)')]
+
+/**
+ * A tab tied to no session of team web, whose config keeps the turn log 2 h, with turn logs for lead, then api, in the
+ * hour before NOW and `events` for its register.
+ */
+async function showLogs(options: { readonly events?: readonly string[]; readonly columns?: number } = {}) {
+  const files = new MemoryFiles()
+  files.write(CONFIG, JSON.stringify({ turnLog: { keepHours: 2 } }))
+  files.write(EVENTS, (options.events ?? [createLine('T7', { owner: 'web', by: 'lead', at: NOW - HOUR, title: 'Ship the team register' })]).join('\n'))
+  files.write(LEAD_HOUR, [turnLine(50, 'prompt', 'Plan the week'), turnLine(49, 'reply', 'Planned')].join('\n'))
+  files.write(API_HOUR, API_LINES.join('\n'))
+  return { files, pane: await showPane(files, { columns: options.columns ?? 50 }) }
+}
+
+/** The keys of the stops that start with `prefix`, top to bottom. */
+const keysUnder = async (pane: ShownPane, prefix: string) => (await pane.keys()).filter(key => key.startsWith(prefix))
+
+test('the Log view lists each conversation of its kept hours, the newest last line first, each titled by how it opened', async () => {
+  const { files, pane } = await showLogs()
+  await pane.press('log')
+  expect(await drawnBy(pane)).not.toMatch(/Ship the team register/)
+  expect(await keysUnder(pane, 'log:conv:')).toEqual(['log:conv:api:c-1', 'log:conv:lead:c-1'])
+  expect(await pane.lines()).toContain('Ship the log view')
+  expect(await pane.lines()).toContain('Plan the week')
+
+  // A new prompt moves its session up on the next poll; Tasks leaves the Log view, and as the session has no area,
+  // all shows its team's tasks again.
+  files.write(LEAD_HOUR, [turnLine(50, 'prompt', 'Plan the week'), turnLine(1, 'prompt', 'Review the plan')].join('\n'))
+  await pane.poll(POLL_MS)
+  expect(await keysUnder(pane, 'log:conv:')).toEqual(['log:conv:lead:c-1', 'log:conv:api:c-1'])
+  expect(await pane.lines()).toContain('lead · 13:10 UTC–13:59 UTC · 2 lines')
+  await pane.press('tasks')
+  expect(await pane.lines()).not.toContain('lead · 13:10 UTC–13:59 UTC · 2 lines')
+  await pane.press('all')
+  expect(await drawnBy(pane)).toMatch(/Ship the team register/)
+})
+
+test('a press on a conversation opens its page: its title, its lines oldest first, under back, kept current; back returns to the list', async () => {
+  const { files, pane } = await showLogs(WIDE)
+  await pane.press('log')
+  await pane.press('log:conv:api:c-1')
+  expect(await pane.keys()).toEqual([...SWITCH_KEYS, 'back'])
+  expect(await drawnBy(pane)).not.toMatch(/^lead · /m)
+  // Under back, the trail says where the page is, as a task's page does.
+  expect(await pane.lines()).toContain('Conversations › Ship the log view')
+  expect(await pane.lines()).toContain('api · last 2 h · 3 lines, the newest last')
+  const lines = async () => (await pane.lines()).filter(line => /^(owner|Claude) · |^── |^Ship|^Next/.test(line))
+  expect(await lines()).toEqual([
+    'Ship the log view',
+    'owner · 13:20 UTC',
+    'Ship the log view',
+    'Claude · 13:21 UTC',
+    'Shipped it',
+    '── 13:22 UTC · context cleared (/clear) ──',
+  ])
+
+  files.write(API_HOUR, [...API_LINES, turnLine(2, 'prompt', 'Next step')].join('\n'))
+  await pane.poll(POLL_MS)
+  expect((await lines()).at(-1)).toBe('Next step')
+
+  await pane.press('back')
+  // The list draws the Find field again (s: Find before it), the page none.
+  expect(await pane.keys()).toEqual([...SWITCH_KEYS, 'find-key', 'find:1', 'log:conv:api:c-1', 'log:conv:lead:c-1'])
+
+  // Log from a page shows the list too.
+  await pane.press('log:conv:api:c-1')
+  expect(await drawnBy(pane)).not.toMatch(/^lead · /m)
+  await pane.press('log')
+  expect(await drawnBy(pane)).toMatch(/^lead · /m)
+})
+
+test("the Log view's Find field draws the conversations it names; Enter on one opens its page, and back shows the search again", async () => {
+  const { pane } = await showLogs(WIDE)
+  await pane.press('log')
+  expect(await pane.field()).toMatchObject({ key: 'find', placeholder: 'task, title, session…', text: '' })
+  await pane.type('api')
+  // The count, then the one conversation it names; the list's rows are not drawn.
+  expect(await pane.lines()).toContain('1 conversation matches')
+  expect(await pane.lines()).toContain('Ship the log view')
+  expect(await pane.lines()).not.toContain('Plan the week')
+  expect(await keysUnder(pane, 'log')).toEqual(['log', 'log-search:api:c-1'])
+  expect(await pane.field()).toMatchObject({ submitLabel: 'open' })
+
+  // Enter on the one match opens its page, which draws no field.
+  await pane.enter('api')
+  expect(await pane.lines()).toContain('api · last 2 h · 3 lines, the newest last')
+  expect(await pane.keys()).toContain('back')
+  expect(await pane.field()).toBe(null)
+  // Back shows the search again, in a fresh field holding its words.
+  await pane.press('back')
+  expect(await pane.lines()).toContain('1 conversation matches')
+  expect(await pane.field()).toMatchObject({ key: 'find:1', text: 'api' })
+
+  // Words both conversations hold: Enter leaves the results to the ring and opens no page.
+  await pane.type('the')
+  expect(await pane.lines()).toContain('2 conversations match')
+  expect(await keysUnder(pane, 'log-search:')).toEqual(['log-search:api:c-1', 'log-search:lead:c-1'])
+  expect(await pane.field()).toMatchObject({ key: 'find:1', submitLabel: 'to the results' })
+  await pane.enter('the')
+  expect(await pane.keys()).not.toContain('back')
+  // A press on a result opens its page.
+  await pane.press('log-search:lead:c-1')
+  expect(await pane.lines()).toContain('lead · last 2 h · 2 lines, the newest last')
+
+  // Another view and back to Log: the list, the search gone.
+  await pane.press('tasks')
+  await pane.press('log')
+  expect(await drawnBy(pane)).not.toMatch(/match/)
+  expect(await pane.lines()).toContain('Plan the week')
+})
+
+test("the Log view titles a conversation by the task its session worked while it ran, from the register's events", async () => {
+  const { pane } = await showLogs({
+    events: [
+      createLine('T8', { owner: 'lead', by: 'lead', at: NOW - HOUR, title: 'Plan the week ahead' }),
+      statusLine('T8', 'lead', NOW - 45 * 60_000, 'in-progress'),
+    ],
+  })
+  await pane.press('log')
+  expect(await pane.lines()).toContain('T8 Plan the week ahead')
+  expect(await pane.lines()).not.toContain('Plan the week')
+  expect(await pane.lines()).toContain('Ship the log view')
 })
