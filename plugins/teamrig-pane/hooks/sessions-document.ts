@@ -8,8 +8,12 @@
 // left-out ones are told in one line each kind rather than drawn wrong. What a session asks, since when, its host and
 // its conversation are served too and not read until a view draws them. An `unchanged` answer holds no lists, so it
 // is never handed here. Pure.
+import type { SessionHire, SessionLaunch, SessionRetire } from '../types'
 import { Fields, isList, isOneOf, leftOutLine, type BodyRead } from './document-fields'
 import { isRecord, type ReadDocument } from './read-document'
+
+// The plugin contract (types/index.d.ts) cannot import, so it declares these three; their readers take them from here.
+export type { SessionHire, SessionLaunch, SessionRetire }
 
 /** What a session is doing, as far as its tab tells: at work, free, or stopped on something only a person answers. */
 export type SessionState = 'busy' | 'idle' | 'asking'
@@ -24,36 +28,6 @@ export type TeamRow = {
   readonly parent: string | null
   readonly active: number
   readonly retired: number
-}
-
-/** The model and effort a session starts on, each null when left to the host's default. */
-export type SessionLaunch = {
-  readonly model: string | null
-  readonly effort: string | null
-  /** The two in words; null for a team beside or below the asking one. */
-  readonly text: string | null
-}
-
-/** The hire a session is on its team by. Its `scope` and `reason` are null for a team beside or below the asking one. */
-export type SessionHire = {
-  readonly at: number
-  readonly by: string
-  readonly scope: string | null
-  readonly reason: string | null
-  /** The day the hire is reviewed, `YYYY-MM-DD` (UTC). */
-  readonly reviewBy: string
-  readonly approvedBy: string | null
-  /** The start of the burst it was hired for; null for a hire outside a burst. */
-  readonly burst: number | null
-}
-
-/** A session's retirement. Its `reason` is null for a team beside or below the asking one. */
-export type SessionRetire = {
-  readonly at: number
-  readonly by: string
-  readonly reason: string | null
-  /** The session its open tasks went to. */
-  readonly heir: string | null
 }
 
 /** One session of the tree. A retired one (`active` false) holds only its names and `retire`. */

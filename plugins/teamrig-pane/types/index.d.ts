@@ -217,6 +217,118 @@ export type DecisionsRead = {
   readonly calls: readonly CallRow[]
 }
 
+/** The date a task works to: its own due, or the earlier one of a task that needs it. */
+export type PlanDue = {
+  /** As stored: a day of the team's zone, or a day and time in UTC. */
+  readonly due: string
+  /** The same moment, in milliseconds. */
+  readonly at: number
+  /** The needing task whose due this is; null when it is the task's own. */
+  readonly from: string | null
+}
+
+/** The best of the active tasks that need a task, and how many need it. */
+export type PlanUnblocks = { readonly first: string; readonly priority: number; readonly count: number }
+
+/** The ranked goal a task's score was read from. */
+export type PlanGoal = { readonly tag: string; readonly rank: number }
+
+/**
+ * A task another one is planned after or waits on. `team` is null for a task of the same register; `owner` and
+ * `status` are null for an id no register of the tree holds any more, which was retired, so finished.
+ */
+export type PlanNeed = { readonly id: string; readonly team: string | null; readonly owner: string | null; readonly status: string | null }
+
+/** An active task of another session, in the same register, that needs a task. */
+export type PlanNeeder = { readonly id: string; readonly owner: string; readonly due: PlanDue | null }
+
+/**
+ * Who moves first so a task can finish, on which task: its owner's work, a decision or an approval asked of `who`,
+ * the owner again once `at` has come (null for a stored time teamrig could not read as a moment), or the owner of
+ * `need`, an unfinished task `team`'s register holds. `behind` is an in-progress task of the same session it works
+ * first. `unknown` is a move of a kind a later minor added.
+ */
+export type PlanMove =
+  | { readonly kind: 'work' | 'decision' | 'approval'; readonly who: string; readonly task: string; readonly behind: string | null }
+  | { readonly kind: 'time'; readonly who: string; readonly task: string; readonly behind: string | null; readonly at: number | null }
+  | { readonly kind: 'elsewhere'; readonly who: string; readonly task: string; readonly team: string; readonly need: string }
+  | { readonly kind: 'unknown' }
+
+/** One active task as the team's plan places it. */
+export type PlannedTask = {
+  readonly id: string
+  /** The park rule takes it out of the lists. */
+  readonly parked: boolean
+  readonly pinned: boolean
+  /** 0 is expedite, 1 near-term prep, then the team's class bands; the lowest first. */
+  readonly band: number
+  /** No wait of it is pending and every task it is planned after is finished. */
+  readonly ready: boolean
+  /** Cost of delay over size; the highest first. */
+  readonly score: number
+  readonly started: boolean
+  readonly due: PlanDue | null
+  readonly unblocks: PlanUnblocks | null
+  /** Tagged with the week plan in force. */
+  readonly inWeek: boolean
+  /** Its size in percent of the weekly limit; null when not sized. */
+  readonly size: number | null
+  readonly costOfDelay: number
+  /** The work left the score divides by, in percent of the weekly limit. */
+  readonly sizePct: number
+  readonly workClass: string
+  readonly goal: PlanGoal | null
+  readonly prep: boolean
+  readonly needs: readonly PlanNeed[]
+  /** The one with the earliest date first, then in plan order. */
+  readonly neededBy: readonly PlanNeeder[]
+  /** Null when every unfinished need of it runs into a loop. */
+  readonly next: PlanMove | null
+}
+
+/** A finished task and the work class its rank is shown with. */
+export type FinishedTask = { readonly id: string; readonly workClass: string }
+
+/** A card the owner put off: the time it comes back as stored, and the same moment; null for a text that reads as no time. */
+export type LaterCard = { readonly id: string; readonly until: string; readonly at: number | null }
+
+/** One session's cards on the owner, as `teamrig meet` asks them. */
+export type SessionCards = {
+  readonly session: string
+  /** The ids the lead asks the owner now, in plan order. */
+  readonly due: readonly string[]
+  /** The cards the owner put off, the soonest back first. */
+  readonly later: readonly LaterCard[]
+}
+
+/** What the `plan` document says. */
+export type PlanRead = {
+  /** When teamrig judged the plan, in milliseconds. */
+  readonly at: number
+  /** The first moment after `at` an answer may change with no file moving; null with none ahead. */
+  readonly validUntil: number | null
+  /** The week plan in force; null with none. */
+  readonly week: string | null
+  /** The active tasks in plan order: the place in this list is the rank. */
+  readonly tasks: readonly PlannedTask[]
+  /** The finished tasks the register still holds, in the order served. */
+  readonly finished: readonly FinishedTask[]
+  /** Each session with a card on the owner, in the order served; null from a teamrig older than interface 1.5. */
+  readonly ownerCards: readonly SessionCards[] | null
+}
+
+/** One step teamrig needs its person to take. */
+export type PendingStep = {
+  /** The step's kind, such as `config-format`: what `teamrig steps run` takes. */
+  readonly id: string
+  readonly title: string
+  readonly why: string
+  /** What the step changes, a line each. */
+  readonly preview: readonly string[]
+  /** What the person types in a tab to take the step. */
+  readonly command: string
+}
+
 /** Everything a drawing needs, rebuilt when a register file changes. */
 export type Snapshot = {
   /** The tasks a drawing can show: the active ones and those finished within HELD_DAYS of the fold (hooks/done.ts isHeldFinished). */
@@ -281,13 +393,13 @@ export type Snapshot = {
    * teamrig's own tree gives of each. Null before a read, from the file fold alone, and from a teamrig that serves
    * none (older than interface 1.1).
    */
-  plan: import('../hooks/plan-document').PlanRead | null
+  plan: PlanRead | null
   /**
    * The one-time steps teamrig needs its person to take, in the order they are taken, as teamrig's steps document last
    * served them (hooks/steps-document.ts): the band above the prompt shows them and offers to type each one's command.
    * Empty with none pending, before a read, and from a teamrig that serves none (older than interface 1.9).
    */
-  steps: readonly import('../hooks/steps-document').PendingStep[]
+  steps: readonly PendingStep[]
   /** When it was built, so due and age labels move on without a file change. */
   now: number
 }
@@ -476,6 +588,109 @@ export type PaneView = 'overview' | 'tasks' | 'changes' | 'log' | 'inbox' | 'tea
  */
 export type TeamFolderFailure = { readonly team: string; readonly reason: string; readonly isLastRead: boolean }
 
+/** The model and effort a session starts on, each null when left to the host's default. */
+export type SessionLaunch = {
+  readonly model: string | null
+  readonly effort: string | null
+  /** The two in words; null for a team beside or below the asking one. */
+  readonly text: string | null
+}
+
+/** The hire a session is on its team by. Its `scope` and `reason` are null for a team beside or below the asking one. */
+export type SessionHire = {
+  readonly at: number
+  readonly by: string
+  readonly scope: string | null
+  readonly reason: string | null
+  /** The day the hire is reviewed, `YYYY-MM-DD` (UTC). */
+  readonly reviewBy: string
+  readonly approvedBy: string | null
+  /** The start of the burst it was hired for; null for a hire outside a burst. */
+  readonly burst: number | null
+}
+
+/** A session's retirement. Its `reason` is null for a team beside or below the asking one. */
+export type SessionRetire = {
+  readonly at: number
+  readonly by: string
+  readonly reason: string | null
+  /** The session its open tasks went to. */
+  readonly heir: string | null
+}
+
+/** A task a session has in progress. */
+export type CurrentTask = { readonly id: string; readonly title: string }
+
+/** A session's tasks counted, and whether a compaction archived its team's tasks finished long ago, which they miss. */
+export type SessionTasks = SessionTaskCounts & { readonly archived: boolean }
+
+/** A team's week with its child teams': used and planned to the week's end, in percent of the account's week (hundredths), and how far the week is, in whole percent. */
+export type TeamWeek = { readonly usedPct: number; readonly plannedPct: number; readonly elapsedPct: number }
+
+/** A team as its node in the Teams tab's tree shows it (hooks/team.ts). */
+export type TeamFacts = {
+  readonly team: string
+  /** The parent team the config names (`team.parent`); null for a root. */
+  readonly parent: string | null
+  /** The sessions on the team now: the config's `sessions`. */
+  readonly active: number
+  /** The sessions retired and no longer on the team. */
+  readonly retired: number
+  /** Its week with its child teams', in percent of the account's week; null when none of them has a week file for this week. */
+  readonly week: TeamWeek | null
+}
+
+/** A session as its node in the Teams tab's tree shows it (hooks/team.ts). */
+export type SessionFacts = {
+  readonly team: string
+  readonly id: string
+  /** The name it runs under now; for a retired session, the last name it held. */
+  readonly name: string
+  /** On the team's config now; false for a retired session no longer on it. */
+  readonly active: boolean
+  /** The roles its team config gives it, as teamrig serves them; one the pane has no words for by its key (hooks/team-card.ts). */
+  readonly roles: readonly string[]
+  /** The service roles it holds by name, in name order; none for a retired session. */
+  readonly serviceRoles: readonly string[]
+  /** It hears its team's GitHub news no task owner takes. */
+  readonly githubWatcher: boolean
+  /** How many sessions it leads directly, as the lead or a sub-lead; 0 when it leads none. */
+  readonly leads: number
+  /** The leaders over it, nearest first, ending at the lead; none for the lead and a retired session. */
+  readonly ledBy: readonly string[]
+  /**
+   * The model and effort teamrig launches it on, and the two in teamrig's words (null for a team beside or below the
+   * pane's own); null for a retired session, which teamrig no longer launches.
+   */
+  readonly launch: SessionLaunch | null
+  /** Its newest hire, for a hired session; null for one the team was set up with. */
+  readonly hire: SessionHire | null
+  /** The retire a rehired session came back from; null for a first hire and a session never hired. */
+  readonly rehiredFrom: SessionRetire | null
+  /** Its retire, for a retired session; null for an active one. */
+  readonly retire: SessionRetire | null
+  /** Its tasks in progress, in the register's order; none for a retired session, null when the pane does not read its team's register. */
+  readonly now: readonly CurrentTask[] | null
+  /** Its tasks counted, zeros for one that owns none; null for a retired session and when the pane does not read its team's register. */
+  readonly tasks: SessionTasks | null
+  /** Its unread inbox lines as teamrig serves them; null for a retired session and one that never marked its inbox read. */
+  readonly unread: number | null
+  /** Its cards on the owner, due now and put off; none for a retired session, null when the pane does not read its team's register. */
+  readonly decisions: SessionOwnerCards | null
+}
+
+/** What every node of the Teams tab's tree holds. */
+export type TeamNodeBase = { readonly key: string; readonly children: readonly TeamTreeNode[] }
+
+/**
+ * A node of the tab's tree: a team (over its lead, its retired group and its child teams), a session (over the sessions
+ * it leads), or a team's retired group (over its retired sessions). The key names it across reads, for its open state.
+ */
+export type TeamTreeNode =
+  | (TeamNodeBase & { readonly kind: 'team'; readonly team: TeamFacts })
+  | (TeamNodeBase & { readonly kind: 'session'; readonly session: SessionFacts })
+  | (TeamNodeBase & { readonly kind: 'retired'; readonly team: string })
+
 /**
  * The Teams tab's tree (hooks/team-source.ts): the tree of teams that holds the pane's team (hooks/team.ts), its root
  * null when teamrig's `sessions` document does not serve the pane's team, and the team folders teamrig could not
@@ -483,7 +698,7 @@ export type TeamFolderFailure = { readonly team: string; readonly reason: string
  * week files could not be read.
  */
 export type TeamView =
-  | { readonly kind: 'tree'; readonly root: import('../hooks/team').TeamTreeNode | null; readonly failures: readonly TeamFolderFailure[] }
+  | { readonly kind: 'tree'; readonly root: TeamTreeNode | null; readonly failures: readonly TeamFolderFailure[] }
   | { readonly kind: 'reading' }
   | { readonly kind: 'no-team' }
   | { readonly kind: 'failed'; readonly reason: string }
@@ -503,26 +718,26 @@ export type StatsChoice =
  */
 export type StatsScope = Exclude<StatsChoice, { readonly kind: 'tree' }>
 
-/** The days a Stats view counts (hooks/stats-terms.ts STATS_RANGES). */
-export type StatsRange = (typeof import('../hooks/stats-terms').STATS_RANGES)[number]
+/** The days a Stats view counts (hooks/stats-terms.ts STATS_RANGES, which fails to compile when they part, as for the unions below). */
+export type StatsRange = '7d' | '30d' | '90d' | '180d' | '1y' | 'all'
 
 /** A status a day's end counts as active (hooks/stats-terms.ts STATS_ACTIVE_STATUSES). */
-export type ActiveStatus = (typeof import('../hooks/stats-terms').STATS_ACTIVE_STATUSES)[number]
+export type ActiveStatus = 'open' | 'in-progress' | 'verifying' | 'waiting'
 
 /** The active tasks in each active status. */
 export type ActiveCounts = Readonly<Record<ActiveStatus, number>>
 
 /** Who asked for new work (hooks/stats-terms.ts WORK_SOURCES). */
-export type WorkSource = (typeof import('../hooks/stats-terms').WORK_SOURCES)[number]
+export type WorkSource = 'self' | 'owner' | 'lead' | 'github' | 'session'
 
 /** What a waiting task waits on (hooks/stats-terms.ts WAIT_KINDS). */
-export type WaitKind = (typeof import('../hooks/stats-terms').WAIT_KINDS)[number]
+export type WaitKind = 'decision' | 'approval' | 'task' | 'time'
 
 /** A Health tile's or an area cell's level (hooks/stats-terms.ts HEALTH_LEVELS). */
-export type HealthLevel = (typeof import('../hooks/stats-terms').HEALTH_LEVELS)[number]
+export type HealthLevel = 'good' | 'warn' | 'bad'
 
 /** A Bottlenecks measure (hooks/stats-terms.ts AREA_MEASURES). */
-export type AreaMeasure = (typeof import('../hooks/stats-terms').AREA_MEASURES)[number]
+export type AreaMeasure = 'bugs' | 'p1' | 'p1Late' | 'low' | 'waits'
 
 /** One day of the range, as the `stats` document serves it. */
 export type StatsDay = {
@@ -786,7 +1001,7 @@ export type StatsView =
       readonly stats: StatsNumbers
       readonly health: StatsHealth
       readonly list: StatsList | null
-      readonly week: import('../hooks/team').TeamWeek | null
+      readonly week: TeamWeek | null
       readonly failures: readonly TeamFolderFailure[]
     }
   | { readonly kind: 'reading' }

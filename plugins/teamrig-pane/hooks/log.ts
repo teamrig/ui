@@ -4,9 +4,8 @@
 // only maps a folded task to the row the pane draws.
 import type { AnswerRow, DecisionRow, RankFocus, TaskRow, TaskStatus, WaitRow } from '../types'
 import type { RankingFocus, Task, TaskStatus as ReadStatus, WaitReason } from './core/read/index'
+import type { Same } from './same'
 
-/** True only when A and B are the same union. */
-type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 // The plugin contract (types/index.d.ts) cannot import, so it spells the statuses out: this fails a
 // typecheck (an editor, tsc) the day teamrig adds a status the contract does not have, or drops one.
 // `claude plugin test` does not typecheck, so tests/logic.test.ts checks the statuses at run time.
