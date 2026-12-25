@@ -2638,49 +2638,6 @@ test("the switch's Inbox button counts the unread lines and opens the Inbox view
   expect(await drawsLine(pane, /^lead · 13:00 UTC$/)).toBe(true)
 })
 
-test("the Inbox view's Find field draws the lines its words name, by sender or words; Enter opens nothing, and a switch to the Tasks view closes the search", async ($, on) => {
-  const { pane } = await startOnInbox($, on)
-  await pane.press({ key: 'inbox' })
-
-  await pane.input({ key: 'find', text: 'qa', kind: 'change' })
-  expect(await drawsLine(pane, /^1 line matches$/)).toBe(true)
-  expect(await drawsLine(pane, /^● qa · 12:00 UTC$/)).toBe(true)
-  expect(screenOf(await pane.drawn())).not.toContain('ship the Inbox view')
-  expect(keyedProps(await pane.drawn(), 'find')).toMatchObject({ submitLabel: 'search' })
-  expect(screenOf(await pane.drawn())).not.toContain('Enter:')
-  // Enter leaves the results as they are: a line has nothing to open.
-  await pane.input({ key: 'find', text: 'qa' })
-  expect(await drawsLine(pane, /^1 line matches$/)).toBe(true)
-
-  await pane.input({ key: 'find', text: 'ship', kind: 'change' })
-  expect(await drawsLine(pane, /^1 line matches$/)).toBe(true)
-  expect(await drawsLine(pane, /^● lead · 13:00 UTC$/)).toBe(true)
-
-  await pane.press({ key: 'tasks' })
-  expect(await drawsLine(pane, /match/)).toBe(false)
-  await pane.press({ key: 'inbox' })
-  expect(await drawsLine(pane, /match/)).toBe(false)
-  expect(await drawsLine(pane, /^2 unread · 1 read in the last 24 hours$/)).toBe(true)
-})
-
-test("the switch's Inbox button alone counts the unread lines and opens the view, the header no count of its own; reading it marks nothing read", async ($, on) => {
-  const { clock, pane } = await startOnInbox($, on)
-  let drawn = await pane.drawn()
-  expect(buttonKeys(drawn).filter(key => key.startsWith('goto:inbox:'))).toEqual([])
-  expect(await pane.find({ text: /inbox 2 unread/ })).toBeUndefined()
-  expect(keyedProps(drawn, 'inbox')).toMatchObject({ label: 'Inbox (2)', variant: 'secondary' })
-
-  await pane.press({ key: 'inbox' })
-  drawn = await pane.drawn()
-  expect(keyedProps(drawn, 'inbox')).toMatchObject({ variant: 'primary' })
-  expect(await drawsLine(pane, /^2 unread · 1 read in the last 24 hours$/)).toBe(true)
-
-  // Back on the tasks after a poll, the two lines are still unread: the pane writes no mark.
-  await pane.press({ key: 'tasks' })
-  await clock.advance(REGISTER_POLL)
-  expect(keyedProps(await pane.drawn(), 'inbox')).toMatchObject({ label: 'Inbox (2)' })
-})
-
 test('the dock always draws the Find field, s moving the focus into it; each change draws the matches, Enter opens the one match or moves to the first of more, back returns, clear or an empty field closes the search', async ($, on) => {
   const { disk } = await start(on)
   disk.write(EVENTS, CHAIN)

@@ -3,9 +3,10 @@
 // dedicated UI's painter. A test that mounts the plugin pays for loading all of its hooks; one over this pays for none.
 // What only the engine shows (theme colors, focus, scroll, the hooks' own wiring) stays in pane.test.ts.
 import { TIE_HINT } from '../hooks/command'
+import { TaskDetails, type RefPlaces } from '../hooks/details'
 import { DocumentSource } from '../hooks/document-source'
 import { FIRST_MEMO, type KeysMemo } from '../hooks/find-field'
-import { headOf } from '../hooks/head'
+import { headOf, type Head } from '../hooks/head'
 import { WrapCache } from '../hooks/layout'
 import { LiveRegister } from '../hooks/live'
 import { currentPlace } from '../hooks/nav'
@@ -13,14 +14,15 @@ import { NoteHold } from '../hooks/note-hold'
 import { INITIAL_STATE } from '../hooks/pane-state'
 import { MemoryStore } from '../hooks/pane-store'
 import { findPlaces } from '../hooks/places'
-import { runPress } from '../hooks/press'
+import { runPress, submitFind, typeFind, type PressDeps } from '../hooks/press'
+import { RefFileReader } from '../hooks/ref-file'
 import { screenOf, type Screen } from '../hooks/screen'
 import { registerPaths, TaskRegisterSource } from '../hooks/source'
 import type { ViewLives } from '../hooks/steps'
 import { fixedCli } from '../hooks/teamrig-cli'
 import type { Snapshot } from '../types'
 import { bodyColumns, paint, type Frame } from '../ui/paint'
-import { hitOf, stopText } from '../ui/ring'
+import { findRowOf, hitOf, ringOrder, stopText } from '../ui/ring'
 import type { Run } from '../ui/run'
 import { fakeRead, type FakeDisk } from './fake-read'
 import { HOUR, MemoryFiles, NOW, S1, createLine, markLine, statusLine } from './fixtures'
@@ -49,6 +51,12 @@ export type ShownPane = {
   hotkey(key: string): Promise<string | null>
   /** Presses the stop drawn under `key`; throws when none is, so a test cannot pass on a press that did nothing. */
   press(key: string): Promise<void>
+  /** The key of each stop in the order Tab walks: the head's, then the body's, those the window leaves out too. */
+  keys(): Promise<string[]>
+  /** Types `words` in the Find field, in place of what it held. */
+  type(words: string): Promise<void>
+  /** Enter in the Find field over `words`; nothing in a view whose search opens nothing, as in the pane. */
+  enter(words: string): Promise<void>
   /** Moves the clock on by `ms` and reads the register again, as the pane's poll does. */
   poll(ms: number): Promise<void>
 }
@@ -76,7 +84,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   const columns = bodyColumns(size)
   let now = NOW
   const disk: FakeDisk = {
-    env: { TEAMRIG_TEAM: 'web' },
+    env: { TEAMRIG_TEAM: 'web', TEAMRIG_PANE_GOALS_DOC: 'docs/ROADMAP.md' },
     files,
     folders: path => Promise.resolve(path === `${HOME}/.teamrig/teams` ? ['web'] : []),
     home: HOME,
@@ -85,6 +93,15 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   }
   const places = await findPlaces(disk)
   if (places.kind !== 'found') throw new Error(`the fixture's team was not found: ${places.kind}`)
+  const refPlaces: RefPlaces = {
+    inboxDir: registerPaths(places.dirs).inboxDir,
+    home: disk.home,
+    cwd: disk.cwd,
+    teamDir: places.team.dir,
+    goalsDoc: places.goalsDoc,
+  }
+  const details = new TaskDetails(files, refPlaces)
+  const refFiles = new RefFileReader(files, refPlaces)
   const store = new MemoryStore(INITIAL_STATE)
   const register = new TaskRegisterSource(files, registerPaths(places.dirs), places.settings, places.team)
   const live = new LiveRegister({
@@ -102,12 +119,28 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   const keys = { leave: { search: 'Esc: out', result: null, pane: 'x: quit' }, away: 'Keys are elsewhere', page: [] }
   const look = { noteHold: new NoteHold<Snapshot>(), wraps: new WrapCache(), hostOld: () => 'host too old', tieHint: TIE_HINT, keys }
   let memo: KeysMemo = FIRST_MEMO
-  const draw = async (): Promise<{ readonly screen: Screen; readonly frame: Frame }> => {
+  const draw = async (): Promise<{ readonly screen: Screen; readonly head: Head; readonly frame: Frame }> => {
     const screen = await screenOf(store, { ...look, inline: false, columns, bodyRows: size.rows, canAct: false, isHeld: false, memo })
     memo = screen.memo
     const head = headOf(screen, { inline: false, columns, isHeld: false, keys })
-    return { screen, frame: paint(head, screen.body, { size, offset: 0, ring: null, hover: null, typing: null }) }
+    return { screen, head, frame: paint(head, screen.body, { size, offset: 0, ring: null, hover: null, typing: null }) }
   }
+  const depsOf = (screen: Screen): PressDeps => ({
+    store,
+    snap: screen.snap,
+    shown: screen.current,
+    place: currentPlace(screen.at),
+    focus: () => Promise.resolve(),
+    detailOf: task => details.load(task),
+    readFile: file => refFiles.read(file),
+    lives: NO_READERS,
+    logging: null,
+    diffing: null,
+    pinning: null,
+    scheduling: null,
+    pressing: null,
+    acting: null,
+  })
   return {
     lines: async () => (await draw()).frame.lines.map(line => line.map(run => run.text).join('').replace(/^ /, '').trimEnd()),
     runs: async () => (await draw()).frame.lines.flat(),
@@ -117,22 +150,18 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
       const { screen, frame } = await draw()
       const hit = hitOf(frame, key)
       if (hit === null || hit.target.kind !== 'press') throw new Error(`no press drawn under ${key}`)
-      await runPress(hit.target.press, {
-        store,
-        snap: screen.snap,
-        shown: screen.current,
-        place: currentPlace(screen.at),
-        focus: () => Promise.resolve(),
-        detailOf: task => Promise.resolve({ ref: task.ref, quotes: [], goals: [] }),
-        readFile: file => Promise.resolve({ kind: 'read', path: file, text: '' }),
-        lives: NO_READERS,
-        logging: null,
-        diffing: null,
-        pinning: null,
-        scheduling: null,
-        pressing: null,
-        acting: null,
-      })
+      await runPress(hit.target.press, depsOf(screen))
+    },
+    keys: async () => ringOrder((await draw()).frame),
+    type: async words => {
+      if (findRowOf((await draw()).head) === null) throw new Error('no Find field drawn')
+      await typeFind(store, words)
+    },
+    enter: async words => {
+      const { screen, head } = await draw()
+      const find = findRowOf(head)
+      if (find === null) throw new Error('no Find field drawn')
+      if (find.submits !== null) await submitFind(find.submits, words, depsOf(screen))
     },
     poll: async ms => {
       now += ms
