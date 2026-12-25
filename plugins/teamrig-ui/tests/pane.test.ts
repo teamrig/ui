@@ -17,6 +17,7 @@ import { FakeGit, WORK_REPO, type GitRepos } from './fake-git'
 import { fakeRead, type FakeDisk } from './fake-read'
 import { askedOf, printed, statsAskedOf, task, tasksDocument, type StatsAsked, PRICING_TASK, servedStats } from './served-documents'
 import { HOUR, NOW, S1, bigRegister, createLine, iso, markLine, statusLine } from './fixtures'
+import { PRINTED, PRINTED_BUILD } from './queue-fixtures'
 import { hire, retire } from './team-fixtures'
 
 const HOME = '\\Homes\\tester'
@@ -2079,6 +2080,36 @@ test("the switch's Meetings button lists the team's meetings through the teamrig
   expect(cliRuns().slice(5)).toEqual(['teamrig meeting end M3 --session po', LIST])
   expect(await drawsLine(pane, /^Ended M3\.$/)).toBe(true)
   expect(buttonKeys(await pane.drawn()).filter(key => key.startsWith('meeting:M3:') && !key.startsWith('meeting:M3:card'))).toEqual([])
+})
+
+test("the switch's Queue button, key 9, lists the host's queue through the teamrig CLI, with no Find field; a press on a step opens its card with its log's last lines", async ($, on) => {
+  const LOG = '/logs/q-build.log'
+  const teamrig = (): string => JSON.stringify({ ...PRINTED, running: [{ ...PRINTED_BUILD, log: LOG }] })
+  const { disk, runs } = await start(on, {}, { roots: {}, statuses: {}, teamrig }, { USERPROFILE: HOME, CLAUDE_CONFIG_DIR: CLAUDE_DIR, TEAMRIG_SESSION: 'po' })
+  disk.write('/work/.teamrig.json', [JSON.stringify({ team: 'web' })])
+  disk.write(WEB_CONFIG, ['{}'])
+  disk.write(PLUGIN_LIST, [JSON.stringify({ version: 2, plugins: { 'teamrig@teamrig': [{ installPath: TEAMRIG_INSTALL }] } })])
+  disk.write(`${TEAMRIG_INSTALL}/dist/cli/main.js`, [''])
+  disk.write(LOG, ['compiling', 'done 41 files'])
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
+  const queueRuns = () => runs.filter(run => run.startsWith('teamrig queue'))
+
+  // Nothing runs while another view shows.
+  expect(keyedProps(await pane.drawn(), 'queue')).toMatchObject({ label: 'Queue', hotkey: '9', variant: 'secondary' })
+  expect(queueRuns()).toEqual([])
+
+  await pane.press({ key: 'queue' })
+  expect(queueRuns()).toEqual(['teamrig queue --json'])
+  expect(await drawsLine(pane, /^1 running · 2 waiting · read /)).toBe(true)
+  expect(await drawsLine(pane, /^◐ T12 api build$/)).toBe(true)
+  expect(keyedProps(await pane.drawn(), 'find')).toBeNull()
+
+  // The card's log is read with the press, not at the next poll.
+  await pane.press({ key: 'queue:q-build' })
+  expect(queueRuns()).toHaveLength(2)
+  expect(await drawsLine(pane, /^│ Last lines +compiling$/)).toBe(true)
+  expect(await drawsLine(pane, /^│ +done 41 files$/)).toBe(true)
 })
 
 test("the switch's Stats button, key r, draws teamrig's stats document of the pane's team with no Find field; a press on a range reads it over that range", async ($, on) => {
