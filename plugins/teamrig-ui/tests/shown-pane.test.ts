@@ -8,6 +8,7 @@ import { cells } from '../hooks/width'
 import { FIND_CLEAR_KEY } from '../ui/paint-head'
 import { HOUR, MemoryFiles, NOW, S1, S2, createLine, iso, markLine, statusLine, updateLine, verifyingLine, waitingLine } from './fixtures'
 import { CONFIG, EVENTS, INBOX, MARKS, TEAMS, showPane, webFiles, type ShownPane } from './shown-pane'
+import { PRICING_TASK, servedStats, statsTask } from './served-documents'
 import { hire, retire } from './team-fixtures'
 
 /** The columns a pane as wide as the docked one of pane.test.ts leaves its rows. */
@@ -1021,4 +1022,145 @@ test("the Teams tab and the Tasks view share one search: a switch between them c
   await pane.press('team')
   expect(await drawsLine(pane, /match/)).toBe(false)
   expect(await drawsLine(pane, /^▾ tools · 1 active · 0 retired \[Stats\]$/)).toBe(true)
+})
+
+/** Tall enough to hold every Stats section. */
+const TALL = 140
+
+/** Whether the switch marks the view its button `label` names as the one shown. */
+const shows = async (pane: ShownPane, label: string) => await isBold(pane, `[ ${label} ]`)
+
+test("a press on a Health count lists its tasks under back and the trail `Stats › Active (1)`; back shows the numbers, a held task's row opens its page", async () => {
+  // Team web's register holds T1, open, which teamrig's stats name.
+  const files = filesOf([createLine('T1', { owner: 'web', by: 'lead', at: NOW - HOUR, title: 'Ship the pricing page' })])
+  files.write(CONFIG, '{}')
+  const pane = await showPane(files, { ...WIDE, rows: TALL, stats: servedStats([PRICING_TASK]) })
+  await pane.press('stats')
+  expect(await pane.keys()).not.toContain('back')
+
+  await pressFrom(pane, 'stats:list:active:')
+  expect(await pane.stop('back')).toBe('[ ‹ back ]')
+  expect(await pane.hotkey('back')).toBe('b')
+  expect(await drawsLine(pane, /^Stats › Active \(1\)$/)).toBe(true)
+  expect(await drawsLine(pane, /^The active tasks in web, p1 first, then by due date\.$/)).toBe(true)
+  expect(await drawsLine(pane, /^○ T1 {2}Ship the pricing page$/)).toBe(true)
+  expect(await drawsLine(pane, /^Health$/)).toBe(false)
+  expect((await pane.keys()).filter(key => key.startsWith('stats:list:active:'))).toEqual([])
+
+  await pane.press('back')
+  expect(await pane.keys()).not.toContain('back')
+  expect(await drawsLine(pane, /^Health$/)).toBe(true)
+
+  await pressFrom(pane, 'stats:list:active:')
+  await pane.press('stats:list:web/T1')
+  expect(await shows(pane, 'Tasks')).toBe(true)
+  expect(await drawnBy(pane)).toMatch(/Ship the pricing page/)
+})
+
+/** The pane of a session of team acme on the Teams tab, over `files`. */
+async function showTeams(files: MemoryFiles = acmeFiles()): Promise<ShownPane> {
+  const pane = await showPane(files, { ...IN_ACME, rows: TALL })
+  await pane.press('team')
+  return pane
+}
+
+test("[Stats] on a team's row opens the Stats tab on that team, on a session's on that session, under back and the trail `Teams › Stats`; back shows the Teams tab", async () => {
+  const pane = await showTeams()
+  expect(await pane.keys()).not.toContain('back')
+
+  await pressFrom(pane, 'stats:open:team:acme:')
+  expect(await shows(pane, 'Stats')).toBe(true)
+  expect(await drawsLine(pane, /^Scope {2}\[acme\]/)).toBe(true)
+  expect(await pane.stop('back')).toBe('[ ‹ back ]')
+  expect(await pane.hotkey('back')).toBe('b')
+  expect(await drawsLine(pane, /^Teams › Stats$/)).toBe(true)
+
+  await pane.press('back')
+  expect(await shows(pane, 'Teams')).toBe(true)
+  expect(await pane.keys()).not.toContain('back')
+
+  await pressFrom(pane, 'stats:open:session:acme/api:')
+  expect(await drawsLine(pane, /^Scope .*\[api ×\]$/)).toBe(true)
+})
+
+test('back from a Stats tab a Teams row opened brings that row into a dock too short to hold the tree', async () => {
+  const files = acmeFiles()
+  const sessions = Array.from({ length: 60 }, (_, i) => `s${i + 1}`)
+  files.write(`${TEAMS}/acme/config.json`, JSON.stringify({ team: { id: 'acme' }, sessions: ['lead', ...sessions], roles: { lead: 'lead' } }))
+  const pane = await showTeams(files)
+  await pressFrom(pane, 'stats:open:session:acme/s50:')
+  pane.resize(WIDE.columns, 40)
+
+  await pane.press('back')
+  expect(await drawsLine(pane, /● acme-s50\b/)).toBe(true)
+  expect(await drawsLine(pane, /● acme-s1\b/)).toBe(false)
+})
+
+test("the Stats switch button drops a Teams row's back, the tab staying on the row's scope", async () => {
+  const pane = await showTeams()
+  await pressFrom(pane, 'stats:open:team:acme:')
+
+  await pane.press('stats')
+  expect(await pane.keys()).not.toContain('back')
+  expect(await drawnBy(pane)).not.toMatch(/Teams › Stats/)
+  expect(await drawsLine(pane, /^Scope {2}\[acme\]/)).toBe(true)
+})
+
+test("a Health count's list opened under a Teams row's back keeps its own back first; a second back leaves for the Teams tab", async () => {
+  const pane = await showTeams()
+  await pressFrom(pane, 'stats:open:team:acme:')
+
+  await pressFrom(pane, 'stats:list:active:')
+  expect(await drawsLine(pane, /^Stats › Active/)).toBe(true)
+
+  await pane.press('back')
+  expect(await shows(pane, 'Stats')).toBe(true)
+  expect(await drawsLine(pane, /^Teams › Stats$/)).toBe(true)
+
+  await pane.press('back')
+  expect(await shows(pane, 'Teams')).toBe(true)
+})
+
+test("[Stats] on a Teams row shows the tab's numbers, never a Health count's list left open there", async () => {
+  const pane = await showTeams()
+  await pane.press('stats')
+  await pressFrom(pane, 'stats:list:active:')
+  await pane.press('team')
+
+  await pressFrom(pane, 'stats:open:team:acme:')
+  expect(await drawsLine(pane, /^Teams › Stats$/)).toBe(true)
+  expect(await drawsLine(pane, /^Health$/)).toBe(true)
+})
+
+test('the six sections after Flow draw folded, each header alone answering; a press opens one, and a name in People scopes the tab to that session', async () => {
+  // teamrig's stats of team web count T1, opened with no goal and done by api.
+  const done = statsTask('T1', { title: { text: 'Ship the pricing page', source: 'team' }, status: 'done' })
+  const files = filesOf([])
+  files.write(CONFIG, '{}')
+  const pane = await showPane(files, {
+    ...WIDE,
+    rows: TALL,
+    stats: servedStats([done], {
+      all: { active: 0, leadTime: { count: 1, median: 0, p85: 0 }, cycleTime: { count: 0, median: null, p85: null }, overdue: { count: 0, p1: 0 }, due: { total: 0, onTime: 0 } },
+      neverStarted: 1,
+      people: [{ team: 'web', session: 'api', done: 1 }],
+    }),
+  })
+  await pane.press('stats')
+  for (const head of [
+    /^▸ New work · 1 in 7 d · 1 with no goal$/,
+    /^▸ Speed · lead time median 0\.0 d · 1 never started$/,
+    /^▸ Delays · 0 overdue$/,
+    /^▸ Waits · 0 waiting · owner decisions 0$/,
+    /^▸ Bugs · 0 active · opened 0, fixed 0 in 7 d$/,
+    /^▸ People · done in 7 d · 1 session$/,
+  ]) {
+    expect(await drawsLine(pane, head)).toBe(true)
+  }
+  expect((await pane.keys()).filter(key => key.startsWith('stats:session:web/api:'))).toEqual([])
+
+  await pane.press('stats:people')
+  expect(await drawsLine(pane, /^▾ People · done in 7 d · 1 session$/)).toBe(true)
+  await pressFrom(pane, 'stats:session:web/api:')
+  expect(await drawsLine(pane, /^Scope {2}web {2}\[api ×\]$/)).toBe(true)
 })

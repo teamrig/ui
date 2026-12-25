@@ -19,16 +19,19 @@ import { runPress, submitFind, typeFind, type PressDeps } from '../hooks/press'
 import { RefFileReader } from '../hooks/ref-file'
 import { screenOf, type Screen } from '../hooks/screen'
 import { registerPaths, TaskRegisterSource } from '../hooks/source'
+import { LiveStats } from '../hooks/stats-source'
 import type { ViewLives } from '../hooks/steps'
 import { LiveTeam } from '../hooks/team-source'
 import { TeamWeeks } from '../hooks/team-weeks'
 import { fixedCli } from '../hooks/teamrig-cli'
+import type { JsonRecord } from '../hooks/read-document'
 import type { PaneSize, Snapshot } from '../types'
 import { bodyColumns, paint, type Frame } from '../ui/paint'
 import { findRowOf, hitOf, ringOrder, stopText } from '../ui/ring'
 import type { Run } from '../ui/run'
 import { fakeRead, type FakeDisk } from './fake-read'
 import { HOUR, MemoryFiles, NOW, S1, createLine, markLine, statusLine } from './fixtures'
+import { askedOf, printed, servedStats, statsAskedOf, type StatsAsked } from './served-documents'
 
 const HOME = '/Homes/tester'
 /** The kit home's team folders. */
@@ -40,14 +43,16 @@ export const CONFIG = `${TEAM}/config.json`
 export const MARKS = `${TEAM}/state/inbox-marks.jsonl`
 export const INBOX = `${TEAM}/state/inbox/po.md`
 const WEB_TEAM = { team: { id: 'web' }, sessions: ['lead', 'po', 'security'], roles: { lead: 'lead' } }
-/** The readers no spec here needs yet: those of every view that reads on its own but the Teams tab's. */
-const NO_READERS: Omit<ViewLives, 'teaming'> = { sizer: null, tracked: null, logging: null, scheduling: null, tallying: null, replying: null, overviewing: null }
+/** The readers no spec here needs yet: those of every view that reads on its own but the Teams and Stats tabs'. */
+const NO_READERS: Omit<ViewLives, 'teaming' | 'tallying'> = { sizer: null, tracked: null, logging: null, scheduling: null, replying: null, overviewing: null }
 
 /** The docked pane's columns and rows, and the machine's zone: UTC, so every time prints the same on each host. */
 type ShownOptions = {
   /** The team the session is in, `web` when absent; `teams` names every team folder of the kit home, that one alone when absent. */
   readonly team?: string
   readonly teams?: readonly string[]
+  /** The `stats` document teamrig serves for what a run asked; servedStats' own when absent. */
+  readonly stats?: (asked: StatsAsked) => JsonRecord
   readonly columns?: number
   readonly rows?: number
   readonly machineZone?: string
@@ -74,8 +79,8 @@ export type ShownPane = {
   type(words: string): Promise<void>
   /** Enter in the Find field over `words`; nothing in a view whose search opens nothing, as in the pane. */
   enter(words: string): Promise<void>
-  /** Draws the pane `columns` wide from now on, as a dock the person drags. */
-  resize(columns: number): void
+  /** Draws the pane `columns` wide from now on, and `rows` tall when given, as a dock the person drags. */
+  resize(columns: number, rows?: number): void
   /** Moves the clock on by `ms` and reads the register again, as the pane's poll does. */
   poll(ms: number): Promise<void>
 }
@@ -125,7 +130,9 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   const refFiles = new RefFileReader(files, refPlaces)
   const store = new MemoryStore({ ...INITIAL_STATE, size: options.paneSize ?? INITIAL_STATE.size })
   const register = new TaskRegisterSource(files, registerPaths(places.dirs), places.settings, places.team)
-  const documents = new DocumentSource(register, fixedCli({ kind: 'found', main: 'K/teamrig/dist/cli/main.js' }), { run: fakeRead(disk, () => now) })
+  const cli = fixedCli({ kind: 'found', main: 'K/teamrig/dist/cli/main.js' })
+  const readDisk = fakeRead(disk, () => now)
+  const documents = new DocumentSource(register, cli, { run: readDisk })
   const live = new LiveRegister({
     source: documents,
     sessionId: () => Promise.resolve(S1),
@@ -148,6 +155,18 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     isShown: async () => (await store.read('view')) === 'team' && (await store.read('size')) !== 'minimized',
     publish: async tree => {
       await store.update('teamTree', () => tree)
+    },
+    now: () => Promise.resolve(now),
+  })
+  const stats = options.stats ?? servedStats()
+  const tallying = new LiveStats(cli, places.team.team, {
+    run: argv => (askedOf(argv).documents.join() === 'stats' ? Promise.resolve(printed(stats(statsAskedOf(argv)))) : readDisk(argv)),
+    conversation: () => Promise.resolve(S1),
+    sessions: () => documents.sessionsRead,
+    isShown: async () => (await store.read('view')) === 'stats' && (await store.read('size')) !== 'minimized',
+    choice: async () => ({ scope: await store.read('statsScope'), range: await store.read('statsRange'), list: await store.read('statsList') }),
+    publish: async shown => {
+      await store.update('stats', () => shown)
     },
     now: () => Promise.resolve(now),
   })
@@ -176,7 +195,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     focus: () => Promise.resolve(),
     detailOf: task => details.load(task),
     readFile: file => refFiles.read(file),
-    lives: { ...NO_READERS, teaming },
+    lives: { ...NO_READERS, teaming, tallying },
     logging: null,
     diffing: null,
     pinning: null,
@@ -207,8 +226,8 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
       if (find === null) throw new Error('no Find field drawn')
       if (find.submits !== null) await submitFind(find.submits, words, depsOf(screen))
     },
-    resize: wide => {
-      size = { ...size, columns: wide }
+    resize: (wide, rows = size.rows) => {
+      size = { columns: wide, rows }
       columns = bodyColumns(size)
     },
     poll: async ms => {
