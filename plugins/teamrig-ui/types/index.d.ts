@@ -857,10 +857,11 @@ export type Meeting = {
  * The Meetings view's list (hooks/meetings.ts): the team's scheduled and started meetings and those done or dropped in
  * the last week, by time (the view shows the day's: hooks/meetings-rows.ts), and how many of the
  * meetings teamrig printed the pane could not read (a newer teamrig's); or that it is not read yet, that the pane found
- * no team, or why the list could not be read (no teamrig CLI, a refusal).
+ * no team, or why the list could not be read (no teamrig CLI, a refusal). `saving` is the id of the meeting a press
+ * changed, drawn as teamrig will leave it until a list read after the press's run shows it; absent when none is.
  */
 export type MeetingsView =
-  | { readonly kind: 'list'; readonly meetings: readonly Meeting[]; readonly unreadable: number }
+  | { readonly kind: 'list'; readonly meetings: readonly Meeting[]; readonly unreadable: number; readonly saving?: string }
   | { readonly kind: 'reading' }
   | { readonly kind: 'no-team' }
   | { readonly kind: 'failed'; readonly reason: string }

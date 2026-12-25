@@ -8,7 +8,8 @@
 // page), its brief (a press that opens the file) and its presses (`meets`, T2778): a scheduled one [Start meeting]
 // [Move] [Drop], a started one [End] [Postpone]. Move, Postpone, Drop and End ask a second line first: when to (in an
 // hour, or tomorrow at its time), why it drops, or whether to end now, each with [Back]. What the last run press
-// answered leads the list. Plain-text marks, never an emoji. Pure.
+// answered leads the list. A meeting whose press teamrig is still saving (T7888) is drawn as it will be, with a dim
+// `saving` and no presses. Plain-text marks, never an emoji. Pure.
 import type { DropWhy, Meeting, MeetingAnswer, MeetingAsk, MeetingAsked, MeetingPress, MeetingRun, MeetingsView, TaskRow } from '../types'
 import { joined, labelled, textLines, type Lines } from './card'
 import { fileLabel } from './details'
@@ -45,6 +46,8 @@ const RUN_WORDS: Readonly<Record<MeetingRun['verb'], { readonly running: string;
   move: { running: 'Moving', done: 'Moved' },
   postpone: { running: 'Postponing', done: 'Postponed' },
 }
+/** What the row of a meeting whose press is still being saved ends with. */
+const SAVING: Span = { text: 'saving', dim: true }
 /** What an empty schedule shows. */
 export const NO_MEETINGS = 'No meetings scheduled: `teamrig meeting schedule` books one.'
 
@@ -106,10 +109,10 @@ function whoWords(meeting: Meeting): string {
 }
 
 /** `○ M3  Tue 10-13 17:00 · 30 min · api with lead · next`: where a wrapped line starts, under the words after the id. */
-function headRow(key: string, meeting: Meeting, standing: Standing, now: number): Row {
+function headRow(key: string, meeting: Meeting, standing: Standing, now: number, isSaving: boolean): Row {
   const mark = markSpan(standing)
   const said = standingSpan(standing, meeting, now)
-  const parts: Span[] = [{ text: meeting.atText }, { text: `${meeting.minutes} min`, dim: true }, { text: whoWords(meeting) }, ...(said === null ? [] : [said])]
+  const parts: Span[] = [{ text: meeting.atText }, { text: `${meeting.minutes} min`, dim: true }, { text: whoWords(meeting) }, ...(said === null ? [] : [said]), ...(isSaving ? [SAVING] : [])]
   return { key, spans: [mark, { text: ` ${meeting.id}`, bold: true }, { text: TITLE_GAP }, ...joined(parts)], hang: indentOf(meeting) }
 }
 
@@ -190,8 +193,8 @@ function isAskable(ask: MeetingAsk, status: Meeting['status']): boolean {
   return status === 'started' && (ask === 'end' || ask === 'postpone')
 }
 
-/** A meeting's card: About, With, Tasks and Brief rows, each only with a value, its presses and the second line asked of it. */
-function cardOf(key: string, meeting: Meeting, tasks: ReadonlyMap<string, TaskRow>, asked: MeetingAsked | null, clock: Clock): Row[] {
+/** A meeting's card: About, With, Tasks and Brief rows, each only with a value, then `presses` and the second line asked of it; with no presses, neither. */
+function cardOf(key: string, meeting: Meeting, presses: readonly Span[], tasks: ReadonlyMap<string, TaskRow>, asked: MeetingAsked | null, clock: Clock): Row[] {
   const isKnown = (id: string) => tasks.has(id)
   const field = (row: string, label: string, lines: Lines) => labelled(`${key}:card:${row}`, label, lines, isKnown, GUIDE)
   const brief: Lines = meeting.brief === null ? [] : [[{ text: fileLabel(meeting.brief), file: { file: meeting.brief, line: null } }]]
@@ -201,21 +204,21 @@ function cardOf(key: string, meeting: Meeting, tasks: ReadonlyMap<string, TaskRo
     ...field('tasks', 'Tasks', taskLines(meeting, tasks)),
     ...field('brief', 'Brief', brief),
   ]
-  const presses = pressesOf(meeting)
   if (presses.length === 0) return rows
   const pressed = pressRow(`${key}:card:presses`, null, presses)
   if (asked === null || asked.id !== meeting.id || !isAskable(asked.ask, meeting.status)) return [...rows, pressed]
   return [...rows, pressed, askedRow(key, meeting, asked.ask, clock)]
 }
 
-/** What one meeting's block draws from beyond the meeting: the open cards, the register's tasks, the second line asked, the clock. */
-type BlockContext = { readonly open: ReadonlySet<string>; readonly tasks: ReadonlyMap<string, TaskRow>; readonly asked: MeetingAsked | null; readonly clock: Clock }
+/** What one meeting's block draws from beyond the meeting: the open cards, the register's tasks, the second line asked, the meeting being saved, the clock. */
+type BlockContext = { readonly open: ReadonlySet<string>; readonly tasks: ReadonlyMap<string, TaskRow>; readonly asked: MeetingAsked | null; readonly saving: string | null; readonly clock: Clock }
 
 /** One meeting's block: its row and, closed, its about line; open, its card in that line's place. */
-function meetingBlock(meeting: Meeting, standing: Standing, { open, tasks, asked, clock }: BlockContext): Block {
+function meetingBlock(meeting: Meeting, standing: Standing, { open, tasks, asked, saving, clock }: BlockContext): Block {
   const key = meetingKey(meeting.id)
-  const head = headRow(key, meeting, standing, clock.now)
-  if (open.has(key)) return { key, rows: [head], folds: key, card: cardOf(key, meeting, tasks, asked, clock) }
+  const isSaving = meeting.id === saving
+  const head = headRow(key, meeting, standing, clock.now, isSaving)
+  if (open.has(key)) return { key, rows: [head], folds: key, card: cardOf(key, meeting, isSaving ? [] : pressesOf(meeting), tasks, asked, clock) }
   return { key, rows: [head, aboutRow(key, meeting)], folds: key }
 }
 
@@ -275,7 +278,7 @@ export function meetingsBlocks(view: MeetingsView, { open, answer, asked }: Meet
       const header = headerBlocks(shown, view.unreadable)
       if (shown.length === 0) return [...header, ...told, note(NO_MEETINGS)]
       const next = shown.find(meeting => meeting.status === 'scheduled' && !meeting.missed)?.id ?? null
-      const context: BlockContext = { open: new Set(open), tasks: new Map(tasks.map(task => [task.id, task])), asked, clock }
+      const context: BlockContext = { open: new Set(open), tasks: new Map(tasks.map(task => [task.id, task])), asked, saving: view.saving ?? null, clock }
       return [...header, ...told, ...shown.map(meeting => meetingBlock(meeting, standingOf(meeting, next), context))]
     }
   }

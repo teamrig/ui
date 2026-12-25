@@ -7,12 +7,14 @@
 // answered: [Start meeting] `meeting start <id>`; Move `meeting move <id> --at`, Postpone (a started one)
 // `meeting postpone <id> --at`, an hour from the press or tomorrow at the meeting's time; Drop `meeting drop <id>
 // --note <why>`; End `meeting end <id>`. Move, Postpone, Drop and End first ask a second line on the card, so one
-// stray press never moves or ends a meeting. Each run passes `--session`, the caller the CLI asks for. Runs the CLI
+// stray press never moves or ends a meeting. A run's meeting is drawn at the press as teamrig will leave it (T7888),
+// marked saving: a list read begun after the run passed settles it, a refusal or a timeout takes it back. Each run passes `--session`, the caller the CLI asks for. Runs the CLI
 // only; no model calls.
-import type { Meeting, MeetingAnswer, MeetingAsked, MeetingPress, MeetingRun, MeetingStatus, MeetingTo, MeetingsView } from '../types'
+import type { DropWhy, Meeting, MeetingAnswer, MeetingAsked, MeetingPress, MeetingRun, MeetingStatus, MeetingTo, MeetingsView } from '../types'
 import { messageOf } from './errors'
 import { TICK_MS, type Timer } from './live'
 import { cliArgv, failureLines, linesOf, type CliRun, type CliSource } from './teamrig-cli'
+import type { TimeZone } from './core/read/index'
 import type { Clock } from './zone'
 
 /** A list read takes no lock: far under this, unless the machine is swamped. */
@@ -101,8 +103,45 @@ export function movedAt(to: MeetingTo, { now, zone }: Clock): number {
   return zone.instant({ year: tomorrow.getUTCFullYear(), month: tomorrow.getUTCMonth() + 1, day: tomorrow.getUTCDate(), hour: at.hour, minute: at.minute }).getTime()
 }
 
-/** The CLI's words for `run` on meeting `id`; a Move or Postpone at its time from `clock` (movedAt), as an ISO time. */
-export function meetingWords(id: string, run: MeetingRun, clock: Clock): string[] {
+/** A run with the time its Move or Postpone goes to worked out, so the time drawn is the time sent. */
+export type TimedRun =
+  | { readonly verb: 'start' | 'end' }
+  | { readonly verb: 'drop'; readonly why: DropWhy }
+  | { readonly verb: 'move' | 'postpone'; readonly at: number }
+
+/** `run` with its time from `clock` (movedAt), when it has one. */
+export function timedRun(run: MeetingRun, clock: Clock): TimedRun {
+  switch (run.verb) {
+    case 'start':
+    case 'end':
+    case 'drop':
+      return run
+    case 'move':
+    case 'postpone':
+      return { verb: run.verb, at: movedAt(run.to, clock) }
+  }
+}
+
+/**
+ * `meeting` as teamrig leaves it once `run` passed, its time printed in `zone` as the CLI prints it. A postponed one
+ * keeps its tasks: teamrig drops those already answered, which only the list read after the run can tell.
+ */
+export function expectedMeeting(meeting: Meeting, run: TimedRun, zone: TimeZone): Meeting {
+  switch (run.verb) {
+    case 'start':
+      return { ...meeting, status: 'started', missed: false }
+    case 'end':
+      return { ...meeting, status: 'done', missed: false }
+    case 'drop':
+      return { ...meeting, status: 'dropped', missed: false }
+    case 'move':
+    case 'postpone':
+      return { ...meeting, status: 'scheduled', at: run.at, atText: zone.weekdayMinute(new Date(run.at)), missed: false }
+  }
+}
+
+/** The CLI's words for `run` on meeting `id`; a Move or Postpone's time as an ISO time. */
+export function meetingWords(id: string, run: TimedRun): string[] {
   switch (run.verb) {
     case 'start':
     case 'end':
@@ -111,7 +150,7 @@ export function meetingWords(id: string, run: MeetingRun, clock: Clock): string[
       return ['meeting', 'drop', id, '--note', run.why]
     case 'move':
     case 'postpone':
-      return ['meeting', run.verb, id, '--at', new Date(movedAt(run.to, clock)).toISOString()]
+      return ['meeting', run.verb, id, '--at', new Date(run.at).toISOString()]
   }
 }
 
@@ -119,6 +158,17 @@ export function meetingWords(id: string, run: MeetingRun, clock: Clock): string[
 export function runOutcome(id: string, verb: MeetingRun['verb'], run: CliRun): MeetingAnswer {
   if (run.exitCode !== 0) return { id, verb, outcome: 'refused', lines: failureLines(run, `meeting ${verb} ${id}`) }
   return { id, verb, outcome: 'done', lines: linesOf(run.stdout).filter(line => !line.startsWith(FIRST_WORD[verb])) }
+}
+
+type MeetingList = Extract<MeetingsView, { kind: 'list' }>
+
+/** A press's change not settled yet: the run on its meeting, the zone its time prints in, and whether teamrig did it. */
+type HeldChange = { readonly id: string; readonly run: TimedRun; readonly zone: TimeZone; readonly isPassed: boolean }
+
+/** `list` with `held`'s meeting as teamrig leaves it, by time as teamrig lists them. */
+function changedList(list: MeetingList, { id, run, zone }: HeldChange): MeetingList {
+  const meetings = list.meetings.map(meeting => (meeting.id === id ? expectedMeeting(meeting, run, zone) : meeting))
+  return { ...list, meetings: meetings.sort((a, b) => a.at - b.at) }
 }
 
 /** Reads the meetings again while the view shows, writes them when they changed, and starts one on a press. */
@@ -132,6 +182,11 @@ export class LiveMeetings {
   private isRunning = false
   /** The view last written, as JSON: a read that finds the same list writes nothing. */
   private shown: string | null = null
+  /** The last list read, with each change teamrig did since: what a refused press goes back to. */
+  private last: MeetingList | null = null
+  private held: HeldChange | null = null
+  /** How many runs passed: a list read begun before the last one did may hold the old state, and is dropped. */
+  private passes = 0
 
   constructor(cli: CliSource, ports: MeetingsPorts) {
     this.cli = cli
@@ -167,10 +222,11 @@ export class LiveMeetings {
     try {
       do {
         this.isAskedAgain = false
-        await this.write(await this.read())
+        const passes = this.passes
+        const view = await this.read()
+        if (passes === this.passes) await this.take(view)
+        else this.isAskedAgain = true
       } while (this.isAskedAgain)
-    } catch {
-      // A failed write is written by the next read, which finds the view still unwritten.
     } finally {
       this.isReading = false
     }
@@ -197,7 +253,8 @@ export class LiveMeetings {
   }
 
   /**
-   * Runs `run` on meeting `id`: tells it is running, runs the CLI, tells what it answered, then reads the list again.
+   * Runs `run` on meeting `id`: tells it is running, draws the meeting as it will be, runs the CLI, tells what it
+   * answered (a refused one's meeting drawn back first), then reads the list again.
    * A press while a run runs does nothing: the first one's answer is still to come.
    */
   async run(id: string, run: MeetingRun): Promise<void> {
@@ -205,7 +262,9 @@ export class LiveMeetings {
     this.isRunning = true
     try {
       await this.ports.tell({ id, verb: run.verb, outcome: 'running', lines: [] })
-      await this.ports.tell(await this.runCli(id, run))
+      const answer = await this.runCli(id, run)
+      await this.settle(answer)
+      await this.ports.tell(answer)
       await this.refresh()
     } catch {
       // A failed tell leaves the last answer drawn; the next poll reads the list.
@@ -218,11 +277,45 @@ export class LiveMeetings {
     const cli = this.cli.current()
     if (cli.kind === 'missing') return { id, verb: run.verb, outcome: 'refused', lines: [cli.problem] }
     try {
-      const words = meetingWords(id, run, await this.ports.clock())
-      return runOutcome(id, run.verb, await this.ports.run(cliArgv(cli.main, await this.args(words)), RUN_TIMEOUT_MS))
+      const clock = await this.ports.clock()
+      const timed = timedRun(run, clock)
+      this.held = { id, run: timed, zone: clock.zone, isPassed: false }
+      await this.draw()
+      return runOutcome(id, run.verb, await this.ports.run(cliArgv(cli.main, await this.args(meetingWords(id, timed))), RUN_TIMEOUT_MS))
     } catch (error) {
       return { id, verb: run.verb, outcome: 'refused', lines: [`teamrig meeting ${run.verb} ${id} did not finish: ${messageOf(error)}`] }
     }
+  }
+
+  /** Keeps a passed run's change until a list read after it shows it; takes a refused one back. */
+  private async settle(answer: MeetingAnswer): Promise<void> {
+    if (answer.outcome === 'done' && this.held !== null) {
+      this.passes += 1
+      if (this.last !== null) this.last = changedList(this.last, this.held)
+      this.held = { ...this.held, isPassed: true }
+    } else {
+      this.held = null
+    }
+    await this.draw()
+  }
+
+  /** Draws a view just read: a list settles a passed change; a failed read is drawn only when no change is held. */
+  private async take(view: MeetingsView): Promise<void> {
+    if (view.kind === 'list') {
+      this.last = view
+      if (this.held?.isPassed === true) this.held = null
+      await this.draw()
+    } else if (this.held === null || this.last === null) {
+      await this.write(view)
+    }
+  }
+
+  /** Writes the last list read, with the change held drawn in it; nothing before the first list. */
+  private async draw(): Promise<void> {
+    if (this.last === null) return
+    if (this.held === null) return this.write(this.last)
+    const list = this.held.isPassed ? this.last : changedList(this.last, this.held)
+    await this.write({ ...list, saving: this.held.id })
   }
 
   /** The list the CLI prints now, or why it could not be read. */
@@ -242,10 +335,18 @@ export class LiveMeetings {
     return caller === null ? [...words] : [...words, '--session', caller]
   }
 
+  /**
+   * Writes `view` when it is not the one last written. It counts as written from the start, so a write asked meanwhile
+   * is compared with it; one that failed counts as none, and the next read writes again.
+   */
   private async write(view: MeetingsView): Promise<void> {
     const json = JSON.stringify(view)
     if (json === this.shown) return
-    await this.ports.publish(view)
     this.shown = json
+    try {
+      await this.ports.publish(view)
+    } catch {
+      this.shown = null
+    }
   }
 }

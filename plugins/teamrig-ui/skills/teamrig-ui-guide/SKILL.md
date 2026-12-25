@@ -756,7 +756,8 @@ In 1 h is an hour from the press, to the whole minute after; Tomorrow is the tea
 its clock. The second line asks first so one stray press never moves, drops or ends a meeting; `[Back]` closes it.
 Each runs as the session (`$TEAMRIG_SESSION`, else the area the pane shows), as typing it would. What teamrig answered
 leads the list: `Moving M3…`, then `Moved M3.` with teamrig's lines (`TOLD lead`), or `M3 was not moved:` and why (a
-teamrig too old for a verb refuses it there). One press runs at a time.
+teamrig too old for a verb refuses it there). One press runs at a time. The row changes at the press and says a dim
+`saving`, its card without presses, until the list is read again after the run; a refused press is drawn back.
 
 The view runs the CLI of the teamrig plugin installed in Claude Code (else the one beside the `teamrig` command on the
 PATH), with `node`: `teamrig meeting list --all --json` when
