@@ -13,11 +13,11 @@ import type { Files } from '../hooks/source'
 import type { CliRun } from '../hooks/teamrig-cli'
 import { cells } from '../hooks/width'
 import { machineZoneOf } from '../hooks/zone'
-import { EVENT_VERSION, type HireRecord, type RetireRecord } from '../hooks/core/read/index'
+import { type HireRecord, type RetireRecord } from '../hooks/core/read/index'
 import type { JsonRecord } from '../hooks/read-document'
 import { fakeRead, type FakeDisk } from './fake-read'
 import { askedOf, printed, statsAskedOf, statsDocument, statsTask, task, tasksDocument, type StatsAsked } from './served-documents'
-import { HOUR, NOW, S1, S2, bigRegister, createLine, iso, markLine, statusLine, updateLine, verifyingLine, waitingLine } from './fixtures'
+import { HOUR, NOW, S1, S2, bigRegister, createLine, iso, markLine, statusLine, verifyingLine } from './fixtures'
 import { hire, retire } from './team-fixtures'
 
 const HOME = '\\Homes\\tester'
@@ -357,44 +357,6 @@ test('docks the session area: its tasks, flags and unread inbox', async ($, on) 
   expect(await pane.find({ text: /Rotate the local URI/ })).toBeUndefined()
 })
 
-test('the Teams button counts the cards waiting on the owner now, not those put off', async ($, on) => {
-  const { disk } = await start(on)
-  const card = { question: 'Ship it?', options: ['A: now', 'B: later'], recommend: 'A', byDefault: 'B', gate: 'product' }
-  disk.write(EVENTS, [
-    createLine('T1', { owner: 'po', by: 'lead', at: NOW - 2 * HOUR, title: 'Ship the tab?' }),
-    waitingLine('T1', 'po', NOW - HOUR, [{ kind: 'decision', who: 'owner' }], null, card),
-    createLine('T2', { owner: 'security', by: 'lead', at: NOW - 2 * HOUR, title: 'Rotate the key?' }),
-    waitingLine('T2', 'security', NOW - HOUR, [{ kind: 'decision', who: 'owner' }], null, card),
-    createLine('T3', { owner: 'po', by: 'lead', at: NOW - 2 * HOUR, title: 'Name the release?' }),
-    waitingLine('T3', 'po', NOW - HOUR, [{ kind: 'decision', who: 'owner' }, { kind: 'time', at: '2026-10-20' }], null, card),
-  ])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-
-  expect(keyedProps(await pane.drawn(), 'team')).toMatchObject({ label: 'Teams (2)' })
-})
-
-test('a press on a Tasks view heading folds its tasks away, ▸ marking it, and a second shows them; the fold holds across mine and all', async ($, on) => {
-  await start(on)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-
-  await pane.press({ key: 'next' })
-  expect(await pane.find({ text: /Ship the task pane/ })).toBeUndefined()
-  expect(await drawsLine(pane, /^▸ Up next \(1\)$/)).toBe(true)
-  // The all view keys its headings by owner: po's task shows there, and a press on security's heading folds its alone.
-  await pane.press({ key: 'all' })
-  expect(await pane.find({ text: /Ship the task pane/ })).toBeDefined()
-  await pane.press({ key: 'owner:security' })
-  expect(await pane.find({ text: /Rotate the local URI/ })).toBeUndefined()
-  expect(await drawsLine(pane, /^▸ security · 1 active · 1 waiting$/)).toBe(true)
-  await pane.press({ key: 'mine' })
-  expect(await drawsLine(pane, /^▸ Up next \(1\)$/)).toBe(true)
-  await pane.press({ key: 'next' })
-  expect(await pane.find({ text: /Ship the task pane/ })).toBeDefined()
-  expect(await drawsLine(pane, /^Up next \(1\)$/)).toBe(true)
-})
-
 test("with no team config, the session's TZ is the team's zone: every time prints on its clock, as teamrig's would", async ($, on) => {
   await start(on, {}, { roots: {}, statuses: {} }, { ...REGISTER_ENV, TZ: 'Asia/Jerusalem' })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
@@ -415,113 +377,15 @@ test("a span's tone draws in the engine's theme key for it: the session's own ow
   expect(owners.map(found => found.props['color'])).toContain('claude')
 })
 
-test("the area's Tasks view leads with a bar of its tasks by status and their counts, what it asked of others waiting; the all and Changes views draw none", async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(EVENTS, [
-    createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Ship the task pane' }),
-    createLine('T2', { owner: 'po', by: 'po', at: NOW - HOUR, title: 'Check the roll' }),
-    statusLine('T2', 'po', NOW, 'verifying', 'health check passes'),
-    createLine('T3', { owner: 'po', by: 'po', at: NOW - 72 * HOUR, title: 'Closed before today' }),
-    statusLine('T3', 'po', NOW - 48 * HOUR, 'done'),
-    createLine('T4', { owner: 'po', by: 'po', at: NOW - HOUR, title: 'Closed today' }),
-    statusLine('T4', 'po', NOW, 'done'),
-    createLine('T5', { owner: 'security', by: 'po', at: NOW - HOUR, title: 'Rotate the local URI' }),
-  ])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-
-  // T5, asked of security, is waiting, as its section is; T3, done on an earlier day, is left out.
-  const segments = await pane.findAll({ type: 'Text', text: /^[█▓░]+$/ })
-  expect(segments.map(found => found.text)).toEqual(['█'.repeat(12), '▓'.repeat(12), '█'.repeat(12), '░'.repeat(12)])
-  expect(segments.map(found => found.props['color'])).toEqual(['success', 'success', 'error', undefined])
-  for (const count of ['1 done today', '1 verifying', '1 waiting', '1 not started'])
-    expect(await pane.find({ type: 'Text', text: count })).toBeDefined()
-  expect(await pane.find({ text: /working/ })).toBeUndefined()
-  // The bar ends the header, under the switch and above the tasks' window.
-  const drawn = await pane.drawn()
-  const headerKeys = childrenOf(keyedNode(drawn, 'header')).map(child => propsOf(child)).map(props => (props !== null && 'key' in props ? props.key : null))
-  expect(headerKeys.indexOf('status-bar')).toBe(1)
-  expect(headerKeys.at(-1)).toBe('status-bar')
-
-  await pane.press({ key: 'all' })
-  expect(keyedNode(await pane.drawn(), 'status-bar')).toBe(null)
-  await pane.press({ key: 'mine' })
-  await pane.press({ key: 'changes' })
-  expect(keyedNode(await pane.drawn(), 'status-bar')).toBe(null)
-})
-
-test("a press on a status's count or segment filters the list to it, again clears it, on another switches; each count has its key", async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(EVENTS, [
-    createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Ship the task pane' }),
-    createLine('T2', { owner: 'po', by: 'po', at: NOW - HOUR, title: 'Check the roll' }),
-    statusLine('T2', 'po', NOW, 'verifying', 'health check passes'),
-  ])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  const listed = async () => [
-    (await pane.find({ text: /Ship the task pane/ })) !== undefined,
-    (await pane.find({ text: /Check the roll/ })) !== undefined,
-  ]
-
-  const drawn = await pane.drawn()
-  expect(keyedProps(drawn, 'count:verifying')).toMatchObject({ hotkey: 'v', plain: true })
-  expect(keyedProps(drawn, 'count:not-started')).toMatchObject({ hotkey: 'n', plain: true })
-  // Each count wears its section's glyph before its words, in the color the rows wear it in (status-bar.ts): the first
-  // Text in the count's one Text (a Text keeps no key to find it by).
-  const markOf = (key: string) => childrenOf(childrenOf(keyedNode(drawn, key))[0])[0]
-  expect(propsOf(markOf('count:verifying'))).toMatchObject({ color: 'success' })
-  expect(childrenOf(markOf('count:verifying'))).toEqual(['◑'])
-  expect(propsOf(markOf('count:not-started'))).toMatchObject({ dimColor: true })
-  const segment = keyedProps(drawn, 'bar:verifying')
-  expect(segment).toMatchObject({ plain: true })
-  expect(segment !== null && 'hotkey' in segment).toBe(false)
-  expect(await pane.find({ text: /^showing/ })).toBeUndefined()
-
-  await pane.press({ key: 'count:verifying' })
-  expect(await listed()).toEqual([false, true])
-  expect(await pane.find({ text: 'showing verifying only, click again for all' })).toBeDefined()
-  expect(await pane.find({ text: /Verifying \(/ })).toBeUndefined()
-  expect(await pane.find({ type: 'Text', text: /^1 verifying$/ })).toMatchObject({ props: { bold: true } })
-
-  await pane.press({ key: 'bar:not-started' })
-  expect(await listed()).toEqual([true, false])
-  expect(await pane.find({ text: 'showing not started only, click again for all' })).toBeDefined()
-
-  await pane.press({ key: 'count:not-started' })
-  expect(await listed()).toEqual([true, true])
-  expect(await pane.find({ text: /^showing/ })).toBeUndefined()
-  expect(await pane.find({ text: /Verifying \(1\)/ })).toBeDefined()
-})
-
-test('a filter whose status empties keeps its count at 0 and says nothing is left, until a press clears it', async ($, on) => {
-  const { clock, disk } = await start(on)
-  const lines = [
-    createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Ship the task pane' }),
-    statusLine('T1', 'po', NOW - HOUR / 2, 'waiting', 'waits on the owner'),
-    createLine('T2', { owner: 'po', by: 'po', at: NOW - HOUR, title: 'Check the roll' }),
-  ]
-  disk.write(EVENTS, lines)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  await pane.press({ key: 'count:waiting' })
-  expect(await pane.find({ text: /Ship the task pane/ })).toBeDefined()
-
-  disk.write(EVENTS, [...lines, statusLine('T1', 'po', NOW, 'in-progress')])
-  await clock.advance(REGISTER_POLL)
-  expect(await pane.find({ type: 'Text', text: /^0 waiting$/ })).toMatchObject({ props: { bold: true } })
-  expect(await pane.find({ text: 'Nothing waiting.' })).toBeDefined()
-  expect(await pane.find({ text: /Ship the task pane|Check the roll/ })).toBeUndefined()
-
-  await pane.press({ key: 'count:waiting' })
-  expect(await pane.find({ text: /waiting/ })).toBeUndefined()
-  expect(await pane.find({ text: /Ship the task pane/ })).toBeDefined()
-})
-
 test('a filter holds across the all and Changes views, and a new session start lists every task again', async ($, on) => {
   await start(on)
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
+  // A count is a plain button with its key, a segment one with none.
+  expect(keyedProps(await pane.drawn(), 'count:not-started')).toMatchObject({ hotkey: 'n', plain: true })
+  const segment = keyedProps(await pane.drawn(), 'bar:not-started')
+  expect(segment).toMatchObject({ plain: true })
+  expect(segment !== null && 'hotkey' in segment).toBe(false)
   await pane.press({ key: 'count:not-started' })
   expect(await pane.find({ text: /^showing not started only/ })).toBeDefined()
 
@@ -536,20 +400,6 @@ test('a filter holds across the all and Changes views, and a new session start l
   await pane.redraw(PANE_PROPS)
   expect(await pane.find({ text: /^showing/ })).toBeUndefined()
   expect(await pane.find({ type: 'Text', text: /^1 not started$/ })).toMatchObject({ props: { bold: false } })
-})
-
-test('picks up a new register event on the next poll', async ($, on) => {
-  const { clock, disk } = await start(on)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-
-  disk.write(EVENTS, [
-    createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, priority: 2, title: 'Ship the task pane' }),
-    statusLine('T1', 'po', NOW, 'done'),
-  ])
-  await clock.advance(REGISTER_POLL)
-  expect(await pane.find({ text: /Done today \(1\)/ })).toBeDefined()
-  expect(await pane.find({ text: /\bnew\b/ })).toBeUndefined()
 })
 
 test('a locked or denied register file keeps the last good tasks drawn under the problem, until it reads again', async ($, on) => {
@@ -576,53 +426,6 @@ test('a locked or denied register file keeps the last good tasks drawn under the
     expect(await pane.find({ text: /WARN/ })).toBeUndefined()
     expect(await pane.find({ text: /Ship the task pane/ })).toBeDefined()
   }
-})
-
-test('lines teamrig skips are counted as teamrig counts them, and every task and field it reads is still drawn', async ($, on) => {
-  const { disk } = await start(on)
-  disk.write(EVENTS, [
-    createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, priority: 2, title: 'Ship the task pane', lineKeys: { trace: 'a1' }, taskKeys: { risk: 'high', budget: { tokens: 5 } } }),
-    JSON.stringify({ v: EVENT_VERSION + 1, type: 'vote', id: 'T1', at: iso(NOW - HOUR / 2), by: 'etl', choice: 'ship' }),
-    updateLine('T1', 'lead', NOW - HOUR / 2, { risk: 'low' }),
-    updateLine('T1', 'lead', NOW - HOUR / 3, { title: 'Ship the task pane v2', risk: 'low' }),
-    createLine('T2', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Second task' }),
-    '{"type":"status","id":"T2"',
-    statusLine('T9', 'po', NOW, 'done'),
-  ])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  // Wide enough that the problem line draws unwrapped.
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: { ...PANE_PROPS, bodyColumns: 200 } })
-
-  expect(await pane.find({ text: /^WARN events\.jsonl: 1 unreadable line\(s\), 1 line\(s\) from a newer teamrig, 1 event\(s\) naming no task$/ })).toBeDefined()
-  expect(await pane.find({ text: /Ship the task pane v2/ })).toBeDefined()
-  expect(await pane.find({ text: /Second task/ })).toBeDefined()
-  expect(await pane.find({ text: /^2 active/ })).toBeDefined()
-})
-
-test('missing register, marks and inbox files draw an empty register with no problem, and fill in as they appear', async ($, on) => {
-  const { clock, disk } = await start(on)
-  for (const path of [EVENTS, MARKS, INBOX]) disk.remove(path)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  expect(await pane.find({ text: /^This tab is not tied to a session/ })).toBeDefined()
-  expect(await pane.find({ text: /\/teamrig-ui/ })).toBeDefined()
-  expect(await pane.find({ text: /WARN/ })).toBeUndefined()
-
-  disk.write(MARKS, [markLine('po', 1, S1, NOW, 'line one')])
-  await clock.advance(REGISTER_POLL)
-  expect(await pane.find({ text: /Nothing active\./ })).toBeDefined()
-  expect(keyedProps(await pane.drawn(), 'inbox')).toMatchObject({ label: 'Inbox' })
-
-  disk.write(EVENTS, [createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Ship the task pane' })])
-  disk.write(INBOX, ['line one', 'line two'])
-  await clock.advance(REGISTER_POLL)
-  expect(await pane.find({ text: /Ship the task pane/ })).toBeDefined()
-  expect(keyedProps(await pane.drawn(), 'inbox')).toMatchObject({ label: 'Inbox (1)' })
-
-  disk.remove(EVENTS)
-  await clock.advance(REGISTER_POLL)
-  expect(await pane.find({ text: /Nothing active\./ })).toBeDefined()
-  expect(await pane.find({ text: /WARN/ })).toBeUndefined()
 })
 
 test('a register of 2,000 events is read once: a redraw, a switch of view and a poll with nothing new read nothing', async ($, on) => {
@@ -920,26 +723,6 @@ test('docked, it pads the frame, spaces the tasks, wraps a long title under itse
   expect(cut.length).toBe(4)
   expect(cut[1]).toMatch(/^ {6}\S.*…$/)
   expect(cut.slice(2).join('\n')).toMatch(/^ {6}Improvements · score \S+ · p3 · new ·\n {6}asked by owner$/)
-})
-
-test('a title and note of CJK and emoji sequences wrap by display cells, no line past the frame', async ($, on) => {
-  const { disk } = await start(on)
-  const title = '修复任务面板的宽字符 👨‍👩‍👧 显示 ❤️ 标题 🇮🇱 한국어 제목 👍🏽 done'
-  disk.write(EVENTS, [
-    createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, title }),
-    statusLine('T1', 'po', NOW - HOUR / 2, 'in-progress', '進捗メモ 👩🏽‍💻 ✍️ 完了まであと少し'),
-  ])
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  await pane.press({ key: 'working:T1' })
-
-  const texts = (await pane.findAll({ type: 'Text' })).map(found => found.text)
-  expect(texts.flatMap(text => text.split('\n')).every(line => cells(line) <= PANE_PROPS.bodyColumns - 2)).toBe(true)
-  // The title draws whole above the card, the note in the card, each wrapped.
-  expect((await pane.find({ type: 'Text', text: /^◐ T1  修复/ }))?.text).toContain('👨‍👩‍👧')
-  const card = (await pane.find({ type: 'Text', text: CARD }))?.text ?? ''
-  expect(card).toContain('👩🏽‍💻')
-  expect(card.split('\n').length).toBeGreaterThan(4)
 })
 
 test('a settings file still naming the folders is a problem naming the key, and no task is read', async ($, on) => {

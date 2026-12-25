@@ -2,6 +2,7 @@
 // (LiveRegister over the documents a teamrig prints), presses (runPress) and layout (screenOf, headOf), drawn by the
 // dedicated UI's painter. A test that mounts the plugin pays for loading all of its hooks; one over this pays for none.
 // What only the engine shows (theme colors, focus, scroll, the hooks' own wiring) stays in pane.test.ts.
+import { TIE_HINT } from '../hooks/command'
 import { DocumentSource } from '../hooks/document-source'
 import { FIRST_MEMO, type KeysMemo } from '../hooks/find-field'
 import { headOf } from '../hooks/head'
@@ -44,6 +45,8 @@ export type ShownPane = {
   runs(): Promise<Run[]>
   /** The words of the stop keyed `key`; empty when none is drawn. */
   stop(key: string): Promise<string>
+  /** The key that presses the stop keyed `key` from anywhere; null for none, or when none is drawn. */
+  hotkey(key: string): Promise<string | null>
   /** Presses the stop drawn under `key`; throws when none is, so a test cannot pass on a press that did nothing. */
   press(key: string): Promise<void>
   /** Moves the clock on by `ms` and reads the register again, as the pane's poll does. */
@@ -97,7 +100,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   await live.refresh()
 
   const keys = { leave: { search: 'Esc: out', result: null, pane: 'x: quit' }, away: 'Keys are elsewhere', page: [] }
-  const look = { noteHold: new NoteHold<Snapshot>(), wraps: new WrapCache(), hostOld: () => 'host too old', tieHint: null, keys }
+  const look = { noteHold: new NoteHold<Snapshot>(), wraps: new WrapCache(), hostOld: () => 'host too old', tieHint: TIE_HINT, keys }
   let memo: KeysMemo = FIRST_MEMO
   const draw = async (): Promise<{ readonly screen: Screen; readonly frame: Frame }> => {
     const screen = await screenOf(store, { ...look, inline: false, columns, bodyRows: size.rows, canAct: false, isHeld: false, memo })
@@ -109,6 +112,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     lines: async () => (await draw()).frame.lines.map(line => line.map(run => run.text).join('').replace(/^ /, '').trimEnd()),
     runs: async () => (await draw()).frame.lines.flat(),
     stop: async key => stopText((await draw()).frame, key),
+    hotkey: async key => hitOf((await draw()).frame, key)?.hotkey ?? null,
     press: async key => {
       const { screen, frame } = await draw()
       const hit = hitOf(frame, key)
