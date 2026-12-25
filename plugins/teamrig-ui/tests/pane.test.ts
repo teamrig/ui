@@ -374,16 +374,6 @@ test('the Teams button counts the cards waiting on the owner now, not those put 
   expect(keyedProps(await pane.drawn(), 'team')).toMatchObject({ label: 'Teams (2)' })
 })
 
-test('the all view lists every owner, a waiting task saying why', async ($, on) => {
-  await start(on)
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-
-  await pane.press({ key: 'all' })
-  expect(await pane.find({ text: /Rotate the local URI/ })).toBeDefined()
-  expect(await pane.find({ text: /p1 · waiting since 14:00 UTC: needs owner paste/ })).toBeDefined()
-})
-
 test('a press on a Tasks view heading folds its tasks away, ▸ marking it, and a second shows them; the fold holds across mine and all', async ($, on) => {
   await start(on)
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })

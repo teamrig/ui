@@ -1,0 +1,138 @@
+// The pane without the engine, for a spec that asks what a view says of a register's files: the pane's own read
+// (LiveRegister over the documents a teamrig prints), presses (runPress) and layout (screenOf, headOf), drawn by the
+// dedicated UI's painter. A test that mounts the plugin pays for loading all of its hooks; one over this pays for none.
+// What only the engine shows (theme colors, focus, scroll, the hooks' own wiring) stays in pane.test.ts.
+import { DocumentSource } from '../hooks/document-source'
+import { FIRST_MEMO, type KeysMemo } from '../hooks/find-field'
+import { headOf } from '../hooks/head'
+import { WrapCache } from '../hooks/layout'
+import { LiveRegister } from '../hooks/live'
+import { currentPlace } from '../hooks/nav'
+import { NoteHold } from '../hooks/note-hold'
+import { INITIAL_STATE } from '../hooks/pane-state'
+import { MemoryStore } from '../hooks/pane-store'
+import { findPlaces } from '../hooks/places'
+import { runPress } from '../hooks/press'
+import { screenOf, type Screen } from '../hooks/screen'
+import { registerPaths, TaskRegisterSource } from '../hooks/source'
+import type { ViewLives } from '../hooks/steps'
+import { fixedCli } from '../hooks/teamrig-cli'
+import type { Snapshot } from '../types'
+import { bodyColumns, paint, type Frame } from '../ui/paint'
+import { hitOf, stopText } from '../ui/ring'
+import type { Run } from '../ui/run'
+import { fakeRead, type FakeDisk } from './fake-read'
+import { HOUR, MemoryFiles, NOW, S1, createLine, markLine, statusLine } from './fixtures'
+
+const HOME = '/Homes/tester'
+const TEAM = `${HOME}/.teamrig/teams/web`
+/** The register of team `web`, where teamrig keeps it under the kit home. */
+export const EVENTS = `${TEAM}/state/events.jsonl`
+export const MARKS = `${TEAM}/state/inbox-marks.jsonl`
+export const INBOX = `${TEAM}/state/inbox/po.md`
+const WEB_TEAM = { team: { id: 'web' }, sessions: ['lead', 'po', 'security'], roles: { lead: 'lead' } }
+/** The readers of the views that read on their own: none, as these specs draw what the register's documents say. */
+const NO_READERS: ViewLives = { sizer: null, tracked: null, logging: null, teaming: null, scheduling: null, tallying: null, replying: null, overviewing: null }
+
+/** The docked pane's size, and the machine's zone: UTC, so every time prints the same on each host. */
+type ShownOptions = { readonly columns?: number; readonly rows?: number; readonly machineZone?: string }
+
+export type ShownPane = {
+  /** The drawing as text: each line without the padding cell at its left and the blanks at its right. */
+  lines(): Promise<string[]>
+  /** Each run of words drawn, with its style. */
+  runs(): Promise<Run[]>
+  /** The words of the stop keyed `key`; empty when none is drawn. */
+  stop(key: string): Promise<string>
+  /** Presses the stop drawn under `key`; throws when none is, so a test cannot pass on a press that did nothing. */
+  press(key: string): Promise<void>
+  /** Moves the clock on by `ms` and reads the register again, as the pane's poll does. */
+  poll(ms: number): Promise<void>
+}
+
+/** The register pane.test.ts starts from: a task of po's, a waiting one of security's, two unread lines in po's inbox. */
+export function webFiles(): MemoryFiles {
+  const files = new MemoryFiles()
+  files.write(`${TEAM}/config.json`, JSON.stringify(WEB_TEAM))
+  files.write(
+    EVENTS,
+    [
+      createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, priority: 2, due: '2026-10-14', title: 'Ship the task pane' }),
+      createLine('T2', { owner: 'security', by: 'lead', at: NOW - HOUR, priority: 1, title: 'Rotate the local URI' }),
+      statusLine('T2', 'security', NOW, 'waiting', 'needs owner paste'),
+    ].join('\n'),
+  )
+  files.write(MARKS, markLine('po', 1, S1, NOW, 'line one'))
+  files.write(INBOX, ['line one', 'line two', 'line three'].join('\n'))
+  return files
+}
+
+/** The pane of session `S1` over `files`, read once. */
+export async function showPane(files: MemoryFiles, options: ShownOptions = {}): Promise<ShownPane> {
+  const size = { columns: options.columns ?? 50, rows: options.rows ?? 40 }
+  const columns = bodyColumns(size)
+  let now = NOW
+  const disk: FakeDisk = {
+    env: { TEAMRIG_TEAM: 'web' },
+    files,
+    folders: path => Promise.resolve(path === `${HOME}/.teamrig/teams` ? ['web'] : []),
+    home: HOME,
+    cwd: '/work',
+    machineZone: options.machineZone ?? 'UTC',
+  }
+  const places = await findPlaces(disk)
+  if (places.kind !== 'found') throw new Error(`the fixture's team was not found: ${places.kind}`)
+  const store = new MemoryStore(INITIAL_STATE)
+  const register = new TaskRegisterSource(files, registerPaths(places.dirs), places.settings, places.team)
+  const live = new LiveRegister({
+    source: new DocumentSource(register, fixedCli({ kind: 'found', main: 'K/teamrig/dist/cli/main.js' }), { run: fakeRead(disk, () => now) }),
+    sessionId: () => Promise.resolve(S1),
+    now: () => Promise.resolve(now),
+    publish: async change => {
+      await store.update('snapshot', change)
+    },
+    loadPin: () => Promise.resolve(null),
+    savePin: () => Promise.resolve(),
+  })
+  await live.refresh()
+
+  const keys = { leave: { search: 'Esc: out', result: null, pane: 'x: quit' }, away: 'Keys are elsewhere', page: [] }
+  const look = { noteHold: new NoteHold<Snapshot>(), wraps: new WrapCache(), hostOld: () => 'host too old', tieHint: null, keys }
+  let memo: KeysMemo = FIRST_MEMO
+  const draw = async (): Promise<{ readonly screen: Screen; readonly frame: Frame }> => {
+    const screen = await screenOf(store, { ...look, inline: false, columns, bodyRows: size.rows, canAct: false, isHeld: false, memo })
+    memo = screen.memo
+    const head = headOf(screen, { inline: false, columns, isHeld: false, keys })
+    return { screen, frame: paint(head, screen.body, { size, offset: 0, ring: null, hover: null, typing: null }) }
+  }
+  return {
+    lines: async () => (await draw()).frame.lines.map(line => line.map(run => run.text).join('').replace(/^ /, '').trimEnd()),
+    runs: async () => (await draw()).frame.lines.flat(),
+    stop: async key => stopText((await draw()).frame, key),
+    press: async key => {
+      const { screen, frame } = await draw()
+      const hit = hitOf(frame, key)
+      if (hit === null || hit.target.kind !== 'press') throw new Error(`no press drawn under ${key}`)
+      await runPress(hit.target.press, {
+        store,
+        snap: screen.snap,
+        shown: screen.current,
+        place: currentPlace(screen.at),
+        focus: () => Promise.resolve(),
+        detailOf: task => Promise.resolve({ ref: task.ref, quotes: [], goals: [] }),
+        readFile: file => Promise.resolve({ kind: 'read', path: file, text: '' }),
+        lives: NO_READERS,
+        logging: null,
+        diffing: null,
+        pinning: null,
+        scheduling: null,
+        pressing: null,
+        acting: null,
+      })
+    },
+    poll: async ms => {
+      now += ms
+      await live.refresh()
+    },
+  }
+}
