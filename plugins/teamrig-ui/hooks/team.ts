@@ -5,9 +5,23 @@
 // tasks and cards, numbers and ids only. Each team's week (T1713) is its own week file's and its child teams', summed
 // while they share one reset. Pure: the source holds the document and reads the weeks, this turns them into nodes,
 // teamRows into the rows a drawing shows.
-import type { SessionOwnerCards, SessionTaskCounts, TaskCounts, TaskRow } from '../types'
+import type {
+  CurrentTask,
+  SessionFacts,
+  SessionOwnerCards,
+  SessionTaskCounts,
+  SessionTasks,
+  TaskCounts,
+  TaskRow,
+  TeamFacts,
+  TeamTreeNode,
+  TeamWeek,
+} from '../types'
 import type { HiringRecord, KitConfig, Rename, Roster, TeamWeekSummary } from './core/read/index'
-import type { SessionHire, SessionLaunch, SessionRetire, SessionRow, SessionsRead, TeamRow as ServedTeam } from './sessions-document'
+import type { SessionRow, SessionsRead, TeamRow as ServedTeam } from './sessions-document'
+
+// The plugin contract (types/index.d.ts) cannot import, so it declares the tree's nodes; their readers take them from here.
+export type { CurrentTask, SessionFacts, SessionTasks, TeamFacts, TeamTreeNode, TeamWeek }
 
 /** One team's files as read: its id (its folder name), its config, its rename log, its hire log and its week file. */
 export type TeamRead = {
@@ -33,27 +47,6 @@ export type TeamRead = {
 
 /** A role a team config gives a session (`roles`), as teamrig's Roster names it. */
 export type Role = ReturnType<Roster['rolesOf']>[number]
-
-/** A task a session has in progress. */
-export type CurrentTask = { readonly id: string; readonly title: string }
-
-/** A session's tasks counted, and whether a compaction archived its team's tasks finished long ago, which they miss. */
-export type SessionTasks = SessionTaskCounts & { readonly archived: boolean }
-
-export type TeamFacts = {
-  readonly team: string
-  /** The parent team the config names (`team.parent`); null for a root. */
-  readonly parent: string | null
-  /** The sessions on the team now: the config's `sessions`. */
-  readonly active: number
-  /** The sessions retired and no longer on the team. */
-  readonly retired: number
-  /** Its week with its child teams', in percent of the account's week; null when none of them has a week file for this week. */
-  readonly week: TeamWeek | null
-}
-
-/** A team's week with its child teams': used and planned to the week's end, in percent of the account's week (hundredths), and how far the week is, in whole percent. */
-export type TeamWeek = { readonly usedPct: number; readonly plannedPct: number; readonly elapsedPct: number }
 
 /** The account's week, from its reset to the next. */
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
@@ -92,60 +85,11 @@ export function weekOf(weeks: readonly TeamWeekSummary[], now: number): TeamWeek
   }
 }
 
-export type SessionFacts = {
-  readonly team: string
-  readonly id: string
-  /** The name it runs under now; for a retired session, the last name it held. */
-  readonly name: string
-  /** On the team's config now; false for a retired session no longer on it. */
-  readonly active: boolean
-  /** The roles its team config gives it, as teamrig serves them; one the pane has no words for by its key (team-card.ts). */
-  readonly roles: readonly string[]
-  /** The service roles it holds by name, in name order; none for a retired session. */
-  readonly serviceRoles: readonly string[]
-  /** It hears its team's GitHub news no task owner takes. */
-  readonly githubWatcher: boolean
-  /** How many sessions it leads directly, as the lead or a sub-lead; 0 when it leads none. */
-  readonly leads: number
-  /** The leaders over it, nearest first, ending at the lead; none for the lead and a retired session. */
-  readonly ledBy: readonly string[]
-  /**
-   * The model and effort teamrig launches it on, and the two in teamrig's words (null for a team beside or below the
-   * pane's own); null for a retired session, which teamrig no longer launches.
-   */
-  readonly launch: SessionLaunch | null
-  /** Its newest hire, for a hired session; null for one the team was set up with. */
-  readonly hire: SessionHire | null
-  /** The retire a rehired session came back from; null for a first hire and a session never hired. */
-  readonly rehiredFrom: SessionRetire | null
-  /** Its retire, for a retired session; null for an active one. */
-  readonly retire: SessionRetire | null
-  /** Its tasks in progress, in the register's order; none for a retired session, null when the pane does not read its team's register. */
-  readonly now: readonly CurrentTask[] | null
-  /** Its tasks counted, zeros for one that owns none; null for a retired session and when the pane does not read its team's register. */
-  readonly tasks: SessionTasks | null
-  /** Its unread inbox lines as teamrig serves them; null for a retired session and one that never marked its inbox read. */
-  readonly unread: number | null
-  /** Its cards on the owner, due now and put off; none for a retired session, null when the pane does not read its team's register. */
-  readonly decisions: SessionOwnerCards | null
-}
-
 /** The cards of a session with none on the owner. */
 const NO_CARDS: SessionOwnerCards = { due: [], later: [] }
 
 /** The counts of a session that owns no task. */
 const NO_TASKS: SessionTaskCounts = { done: 0, verifying: 0, total: 0 }
-
-type NodeBase = { readonly key: string; readonly children: readonly TeamTreeNode[] }
-
-/**
- * A node of the tab's tree: a team (over its lead, its retired group and its child teams), a session (over the sessions
- * it leads), or a team's retired group (over its retired sessions). The key names it across reads, for its open state.
- */
-export type TeamTreeNode =
-  | (NodeBase & { readonly kind: 'team'; readonly team: TeamFacts })
-  | (NodeBase & { readonly kind: 'session'; readonly session: SessionFacts })
-  | (NodeBase & { readonly kind: 'retired'; readonly team: string })
 
 /** A session's node, the kind of node the tab's search finds (team-search.ts). */
 export type SessionNode = Extract<TeamTreeNode, { kind: 'session' }>

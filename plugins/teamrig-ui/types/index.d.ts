@@ -588,6 +588,109 @@ export type PaneView = 'overview' | 'tasks' | 'changes' | 'log' | 'inbox' | 'tea
  */
 export type TeamFolderFailure = { readonly team: string; readonly reason: string; readonly isLastRead: boolean }
 
+/** The model and effort a session starts on, each null when left to the host's default. */
+export type SessionLaunch = {
+  readonly model: string | null
+  readonly effort: string | null
+  /** The two in words; null for a team beside or below the asking one. */
+  readonly text: string | null
+}
+
+/** The hire a session is on its team by. Its `scope` and `reason` are null for a team beside or below the asking one. */
+export type SessionHire = {
+  readonly at: number
+  readonly by: string
+  readonly scope: string | null
+  readonly reason: string | null
+  /** The day the hire is reviewed, `YYYY-MM-DD` (UTC). */
+  readonly reviewBy: string
+  readonly approvedBy: string | null
+  /** The start of the burst it was hired for; null for a hire outside a burst. */
+  readonly burst: number | null
+}
+
+/** A session's retirement. Its `reason` is null for a team beside or below the asking one. */
+export type SessionRetire = {
+  readonly at: number
+  readonly by: string
+  readonly reason: string | null
+  /** The session its open tasks went to. */
+  readonly heir: string | null
+}
+
+/** A task a session has in progress. */
+export type CurrentTask = { readonly id: string; readonly title: string }
+
+/** A session's tasks counted, and whether a compaction archived its team's tasks finished long ago, which they miss. */
+export type SessionTasks = SessionTaskCounts & { readonly archived: boolean }
+
+/** A team's week with its child teams': used and planned to the week's end, in percent of the account's week (hundredths), and how far the week is, in whole percent. */
+export type TeamWeek = { readonly usedPct: number; readonly plannedPct: number; readonly elapsedPct: number }
+
+/** A team as its node in the Teams tab's tree shows it (hooks/team.ts). */
+export type TeamFacts = {
+  readonly team: string
+  /** The parent team the config names (`team.parent`); null for a root. */
+  readonly parent: string | null
+  /** The sessions on the team now: the config's `sessions`. */
+  readonly active: number
+  /** The sessions retired and no longer on the team. */
+  readonly retired: number
+  /** Its week with its child teams', in percent of the account's week; null when none of them has a week file for this week. */
+  readonly week: TeamWeek | null
+}
+
+/** A session as its node in the Teams tab's tree shows it (hooks/team.ts). */
+export type SessionFacts = {
+  readonly team: string
+  readonly id: string
+  /** The name it runs under now; for a retired session, the last name it held. */
+  readonly name: string
+  /** On the team's config now; false for a retired session no longer on it. */
+  readonly active: boolean
+  /** The roles its team config gives it, as teamrig serves them; one the pane has no words for by its key (hooks/team-card.ts). */
+  readonly roles: readonly string[]
+  /** The service roles it holds by name, in name order; none for a retired session. */
+  readonly serviceRoles: readonly string[]
+  /** It hears its team's GitHub news no task owner takes. */
+  readonly githubWatcher: boolean
+  /** How many sessions it leads directly, as the lead or a sub-lead; 0 when it leads none. */
+  readonly leads: number
+  /** The leaders over it, nearest first, ending at the lead; none for the lead and a retired session. */
+  readonly ledBy: readonly string[]
+  /**
+   * The model and effort teamrig launches it on, and the two in teamrig's words (null for a team beside or below the
+   * pane's own); null for a retired session, which teamrig no longer launches.
+   */
+  readonly launch: SessionLaunch | null
+  /** Its newest hire, for a hired session; null for one the team was set up with. */
+  readonly hire: SessionHire | null
+  /** The retire a rehired session came back from; null for a first hire and a session never hired. */
+  readonly rehiredFrom: SessionRetire | null
+  /** Its retire, for a retired session; null for an active one. */
+  readonly retire: SessionRetire | null
+  /** Its tasks in progress, in the register's order; none for a retired session, null when the pane does not read its team's register. */
+  readonly now: readonly CurrentTask[] | null
+  /** Its tasks counted, zeros for one that owns none; null for a retired session and when the pane does not read its team's register. */
+  readonly tasks: SessionTasks | null
+  /** Its unread inbox lines as teamrig serves them; null for a retired session and one that never marked its inbox read. */
+  readonly unread: number | null
+  /** Its cards on the owner, due now and put off; none for a retired session, null when the pane does not read its team's register. */
+  readonly decisions: SessionOwnerCards | null
+}
+
+/** What every node of the Teams tab's tree holds. */
+export type TeamNodeBase = { readonly key: string; readonly children: readonly TeamTreeNode[] }
+
+/**
+ * A node of the tab's tree: a team (over its lead, its retired group and its child teams), a session (over the sessions
+ * it leads), or a team's retired group (over its retired sessions). The key names it across reads, for its open state.
+ */
+export type TeamTreeNode =
+  | (TeamNodeBase & { readonly kind: 'team'; readonly team: TeamFacts })
+  | (TeamNodeBase & { readonly kind: 'session'; readonly session: SessionFacts })
+  | (TeamNodeBase & { readonly kind: 'retired'; readonly team: string })
+
 /**
  * The Teams tab's tree (hooks/team-source.ts): the tree of teams that holds the pane's team (hooks/team.ts), its root
  * null when teamrig's `sessions` document does not serve the pane's team, and the team folders teamrig could not
@@ -595,7 +698,7 @@ export type TeamFolderFailure = { readonly team: string; readonly reason: string
  * week files could not be read.
  */
 export type TeamView =
-  | { readonly kind: 'tree'; readonly root: import('../hooks/team').TeamTreeNode | null; readonly failures: readonly TeamFolderFailure[] }
+  | { readonly kind: 'tree'; readonly root: TeamTreeNode | null; readonly failures: readonly TeamFolderFailure[] }
   | { readonly kind: 'reading' }
   | { readonly kind: 'no-team' }
   | { readonly kind: 'failed'; readonly reason: string }
@@ -898,7 +1001,7 @@ export type StatsView =
       readonly stats: StatsNumbers
       readonly health: StatsHealth
       readonly list: StatsList | null
-      readonly week: import('../hooks/team').TeamWeek | null
+      readonly week: TeamWeek | null
       readonly failures: readonly TeamFolderFailure[]
     }
   | { readonly kind: 'reading' }
