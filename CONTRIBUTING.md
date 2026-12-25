@@ -82,6 +82,9 @@ Every change ships tests, so the next change cannot break it unnoticed:
   in a file on the list. The dedicated UI (`plugins/teamrig-ui/ui/`) is held from the other side by
   the same test: it runs in any terminal with no engine, so none of its files imports `claude-code`
   or one of the dock's files; what both front ends need goes in a hooks file off the list.
+- The plugin contract (`types/index.d.ts` of each plugin folder) stands alone: Claude Code refuses one
+  that takes a type from another file. `tools/ci/plugin-contract.test.ts` (in `npm test`) names each
+  import by its line: declare the type in the contract, and import it from there in the hooks.
 - The dedicated UI leaves the repository as one file, `teamrig-ui.json`: `npm run ui:archive` emits
   `ui/` and the hooks it imports with `tsc` (`tsconfig.ui.json`), gives each relative import the
   extension plain Node needs, and writes the scripts by path into one JSON document under
@@ -130,7 +133,8 @@ other job did: the one check `main` requires (see [Pull requests](#pull-requests
 sets runs the light checks (`tools/ci/local.ts --pre-push`) on the commit being pushed: every check of
 `tools/ci/local-checks.ts` but the two whole suites CI runs before the pull request merges: the coverage gate, on
 every OS, and the plugin tests in Claude Code's runner, whose fixed 5 s per test a busy machine crosses on time alone.
-That no plugin test is skipped is still checked before the push. A light pass is recorded apart from a full one, so it never stands in for it. Run the light checks by hand
+That no plugin test is skipped is still checked before the push. `claude plugin validate` on each plugin folder is left
+out of the light checks too, so a push needs no Claude Code installed. A light pass is recorded apart from a full one, so it never stands in for it. Run the light checks by hand
 with `node tools/ci/local.ts --light`, and every check with `node tools/ci/local.ts`.
 - It refuses a push to `main`, before any check: every change lands through a pull request. On GitHub,
   `.github/workflows/main-push-alert.yml` opens an issue when main changes outside a pull request anyway (from a

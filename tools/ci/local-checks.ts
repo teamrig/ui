@@ -51,10 +51,21 @@ export function localChecks(base: string, teamrig: string): readonly LocalCheck[
     },
     { name: 'typecheck', argv: ['node', TSC, '-p', 'tsconfig.json'] },
     { name: 'typecheck: pane', argv: ['node', TSC, '-p', 'tsconfig.pane.json'] },
+    ...PLUGIN_VALIDATE,
     COVERAGE_GATE,
     PLUGIN_TESTS,
   ];
 }
+
+/**
+ * Claude Code's own check of each plugin folder's manifest and contract (T6532). CI does not run it: there
+ * plugin-contract.test.ts holds the contract, on every OS.
+ */
+const PLUGIN_VALIDATE: readonly LocalCheck[] = ['plugins/teamrig-ui', 'plugins/teamrig-pane'].map((plugin) => ({
+  name: `plugin validate: ${plugin}`,
+  argv: ['claude', 'plugin', 'validate', plugin],
+  isolatedHome: true,
+}));
 
 /** The whole test suite with its coverage floors: the slowest check, and one GitHub's required CI runs on every OS. */
 const COVERAGE_GATE: LocalCheck = { name: 'coverage gate', argv: ['node', 'tools/ci/coverage-cli.ts'] };
@@ -70,8 +81,9 @@ const PLUGIN_TESTS: LocalCheck = { name: 'plugin tests', argv: ['claude', 'plugi
  * pull request on GitHub's required checks. It is every local check in the same order but the two whole suites CI
  * runs before the pull request merges, required through `every check passed`: the coverage gate, on every OS, and
  * the plugin tests, which a loaded host fails on time alone (T7604). That none of them is skipped is still checked
- * here. The hook runs `teamrig secrets pushed` before them.
+ * here. `claude plugin validate` is left out too, so a push needs no Claude Code installed (T6532). The hook runs
+ * `teamrig secrets pushed` before them.
  */
 export function prePushChecks(base: string, teamrig: string): readonly LocalCheck[] {
-  return localChecks(base, teamrig).filter((check) => check !== COVERAGE_GATE && check !== PLUGIN_TESTS);
+  return localChecks(base, teamrig).filter((check) => check !== COVERAGE_GATE && check !== PLUGIN_TESTS && !PLUGIN_VALIDATE.includes(check));
 }

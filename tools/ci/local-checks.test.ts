@@ -58,6 +58,17 @@ describe('localChecks', () => {
     );
   });
 
+  it('has Claude Code validate each plugin folder, in an empty home (T6532)', () => {
+    assert.deepEqual(
+      checks.filter((check) => check.argv.includes('validate')),
+      ['plugins/teamrig-ui', 'plugins/teamrig-pane'].map((plugin) => ({
+        name: `plugin validate: ${plugin}`,
+        argv: ['claude', 'plugin', 'validate', plugin],
+        isolatedHome: true,
+      })),
+    );
+  });
+
   it('checks hooks/core against the given teamrig checkout from the plugin folder', () => {
     const sync = checks.find((check) => check.name === 'hooks/core matches the teamrig pin');
     assert.deepEqual(sync?.argv.slice(2), ['scripts/sync-core.ts', '--teamrig', TEAMRIG, '--check']);
@@ -82,12 +93,14 @@ describe('localChecks', () => {
 });
 
 describe('prePushChecks (T4363)', () => {
-  it('is every local check in the same order but the coverage gate and the plugin tests, whose whole suites CI runs', () => {
+  it('is every local check in the same order but the two whole suites CI runs, and those that need Claude Code', () => {
     const full = localChecks(DEFAULT_BASE, TEAMRIG);
+    const light = prePushChecks(DEFAULT_BASE, TEAMRIG);
     assert.deepEqual(
-      prePushChecks(DEFAULT_BASE, TEAMRIG),
-      full.filter((check) => check.name !== 'coverage gate' && check.name !== 'plugin tests'),
+      light,
+      full.filter((check) => check.name !== 'coverage gate' && check.argv[0] !== 'claude'),
     );
+    assert.ok(!light.some((check) => check.argv[0] === 'claude'), 'a push needs no Claude Code installed');
     assert.ok(full.some((check) => check.name === 'coverage gate'), 'the full list still runs the whole suite');
     assert.ok(full.some((check) => check.name === 'plugin tests' && check.isolatedHome === true), 'the full list still runs the plugin tests');
   });
