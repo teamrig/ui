@@ -262,3 +262,58 @@ test('a title and note of CJK and emoji sequences wrap by display cells, no line
   expect(cardLines.join('\n')).toContain('👩🏽‍💻')
   expect(cardLines.length).toBeGreaterThan(4)
 })
+
+/** The pane over an inbox of stamped lines, its first two read: one posted past the last 24 hours before NOW, one inside them. */
+async function showInbox() {
+  const files = webFiles()
+  files.write(
+    INBOX,
+    [
+      '- 2026-10-12 09:00 lead: read a day ago',
+      '- 2026-10-13 10:00 docs: read today',
+      '- 2026-10-13 12:00 qa: the checks pass',
+      '- 2026-10-13 13:00 lead: ship the Inbox view',
+    ].join('\n'),
+  )
+  files.write(MARKS, markLine('po', 2, S1, NOW, '- 2026-10-13 10:00 docs: read today'))
+  return { files, pane: await showPane(files, WIDE) }
+}
+
+test("the Inbox view's Find field draws the lines its words name, by sender or words; Enter opens nothing, and a switch to the Tasks view closes the search", async () => {
+  const { pane } = await showInbox()
+  await pane.press('inbox')
+
+  await pane.type('qa')
+  expect(await pane.lines()).toContain('1 line matches')
+  expect(await pane.lines()).toContain('● qa · 12:00 UTC')
+  expect(await drawnBy(pane)).not.toContain('ship the Inbox view')
+  expect(await drawnBy(pane)).not.toContain('Enter:')
+  // Enter leaves the results as they are: a line has nothing to open.
+  await pane.enter('qa')
+  expect(await pane.lines()).toContain('1 line matches')
+
+  await pane.type('ship')
+  expect(await pane.lines()).toContain('1 line matches')
+  expect(await pane.lines()).toContain('● lead · 13:00 UTC')
+
+  await pane.press('tasks')
+  expect(await drawnBy(pane)).not.toMatch(/match/)
+  await pane.press('inbox')
+  expect(await drawnBy(pane)).not.toMatch(/match/)
+  expect(await pane.lines()).toContain('2 unread · 1 read in the last 24 hours')
+})
+
+test("the switch's Inbox button alone counts the unread lines and opens the view, the header no count of its own; reading it marks nothing read", async () => {
+  const { pane } = await showInbox()
+  expect((await pane.keys()).filter(key => key.startsWith('goto:inbox:'))).toEqual([])
+  expect(await drawnBy(pane)).not.toMatch(/inbox 2 unread/)
+  expect(await pane.stop('inbox')).toContain('Inbox (2)')
+
+  await pane.press('inbox')
+  expect(await pane.lines()).toContain('2 unread · 1 read in the last 24 hours')
+
+  // Back on the tasks after a poll, the two lines are still unread: the pane writes no mark.
+  await pane.press('tasks')
+  await pane.poll(POLL_MS)
+  expect(await pane.stop('inbox')).toContain('Inbox (2)')
+})
