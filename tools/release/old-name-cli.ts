@@ -7,6 +7,12 @@ import { runMain } from '../lib/run-main.ts';
 import { COPY_DIR, copyDrift, copyOf, OLD_NAME, SOURCE_DIR } from './old-name.ts';
 
 /**
+ * One character per byte, so a file that is not text (the icon) is copied whole; the rewrites' anchors are ASCII, which
+ * reads the same in it.
+ */
+const BYTES = 'latin1';
+
+/**
  * Writes plugins/teamrig-pane, the old name's copy of plugins/teamrig-ui (old-name.ts), or with `--check` fails when
  * the committed copy differs. Reads the files git tracks or would add under each folder (ignored ones, such as the
  * types the engine writes into .claude-plugin/types, never count), by their paths in the folder.
@@ -21,7 +27,7 @@ async function main(): Promise<number> {
   async function filesIn(dir: string): Promise<Map<string, string>> {
     const listed = await git.text(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', dir]);
     const paths = [...new Set(listed.split('\0'))].filter((path) => path.startsWith(`${dir}/`) && existsSync(onDisk(path)));
-    return new Map(paths.map((path) => [path.slice(dir.length + 1), readFileSync(onDisk(path), 'utf8')]));
+    return new Map(paths.map((path) => [path.slice(dir.length + 1), readFileSync(onDisk(path), BYTES)]));
   }
 
   const expected = copyOf(await filesIn(SOURCE_DIR));
@@ -42,7 +48,7 @@ async function main(): Promise<number> {
   for (const [path, text] of expected) {
     const target = onDisk(`${COPY_DIR}/${path}`);
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, text);
+    writeFileSync(target, text, BYTES);
   }
   console.log(`old-name: wrote ${COPY_DIR} (${expected.size} file(s), ${drift.length} changed)`);
   return EXIT_CLEAN;

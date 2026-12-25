@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TempRepo } from '../lib/temp-repo.ts';
@@ -36,6 +36,17 @@ describe('old-name cli', () => {
     const checked = repo.run(CLI, ['--check']);
     assert.equal(checked.status, 0, checked.stderr);
     assert.match(checked.stdout, /^old-name: plugins\/teamrig-pane matches plugins\/teamrig-ui \(4 file\(s\)\)/);
+  });
+
+  it('copies a file that is not text byte for byte, beside text past ASCII', () => {
+    const icon = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe, 0xc3]);
+    writeFileSync(join(repo.dir, 'plugins', 'teamrig-ui', '.claude-plugin', 'icon.png'), icon);
+    repo.write('plugins/teamrig-ui/README.md', 'a fold is marked \u25b8\n');
+    const written = repo.run(CLI);
+    assert.equal(written.status, 0, written.stderr);
+    assert.deepEqual(readFileSync(join(repo.dir, 'plugins', 'teamrig-pane', '.claude-plugin', 'icon.png')), icon);
+    assert.equal(read('plugins/teamrig-pane/README.md'), 'a fold is marked \u25b8\n');
+    assert.equal(repo.run(CLI, ['--check']).status, 0);
   });
 
   it('fails --check on a stale or extra file, and a write brings the copy back', () => {

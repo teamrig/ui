@@ -6,6 +6,7 @@ import { applyRewrite, COPY_DIR, copyDrift, copyOf, isCopied, REWRITES, SOURCE_D
 function pluginFiles(): Map<string, string> {
   return new Map([
     ['.claude-plugin/plugin.json', '{\n  "name": "teamrig-ui",\n  "version": "1.2.3"\n}\n'],
+    ['.claude-plugin/icon.png', 'the icon'],
     ['.gitattributes', 'hooks/core/*.ts text eol=lf\n'],
     ['README.md', '# teamrig-ui\n'],
     ['hooks/identity.ts', "export const PLUGIN = 'teamrig-ui'\nexport const SUCCESSOR: string | null = null\n"],
@@ -26,6 +27,7 @@ describe('isCopied', () => {
     const copied = [...pluginFiles().keys()].filter(isCopied);
     assert.deepEqual(copied, [
       '.claude-plugin/plugin.json',
+      '.claude-plugin/icon.png',
       '.gitattributes',
       'README.md',
       'hooks/identity.ts',

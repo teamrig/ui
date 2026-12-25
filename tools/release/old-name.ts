@@ -19,7 +19,7 @@ export const NEW_NAME = 'teamrig-ui';
  * What an install runs or reads, as paths in the plugin folder: a folder ends in `/`. Tests, maintainer scripts, the
  * dedicated UI (teamrig ui fetches its own build) and the typecheck stubs stay out.
  */
-export const COPIED: readonly string[] = ['.claude-plugin/plugin.json', '.gitattributes', 'README.md', 'hooks/', 'skills/', 'types/'];
+export const COPIED: readonly string[] = ['.claude-plugin/plugin.json', '.claude-plugin/icon.png', '.gitattributes', 'README.md', 'hooks/', 'skills/', 'types/'];
 
 /** Whether a path in the plugin folder belongs in the copy. */
 export function isCopied(path: string): boolean {
