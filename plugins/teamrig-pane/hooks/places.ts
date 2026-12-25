@@ -9,6 +9,7 @@
 import type { TeamSettings } from '../types'
 import { configReader } from './config-read'
 import { DEFAULT_PRIORITIES, DEFAULT_REGISTER, TimeZone, type ConfigRead, type KitConfig } from './core/read/index'
+import { DEFAULT_LEVEL_NAMES, levelNamesOf } from './core/register/level-names'
 import { slashed, type Files, type RegisterDirs } from './source'
 import type { TurnLogPlace } from './turn-log'
 
@@ -124,7 +125,7 @@ export async function findPlaces(input: PlacesInput): Promise<Places> {
 /**
  * What a team config (null: none read) sets for the pane, as teamrig reads it: the `register.check` NOT PICKED UP
  * hours, the owner's marker, whether a decision on the owner needs a card naming its gate and how the team ranks its
- * tasks (`focus`), each else teamrig's default; the zone named by `timeZone`, else the machine's, else UTC
+ * tasks (`focus`), what it calls each level of work (no tracker's words asked), each else teamrig's default; the zone named by `timeZone`, else the machine's, else UTC
  * (TimeZone.resolve).
  */
 export function teamSettings(config: KitConfig | null, machineZone: string): TeamSettings {
@@ -133,6 +134,7 @@ export function teamSettings(config: KitConfig | null, machineZone: string): Tea
     notPickedUpAfterHours: register.check.notPickedUpAfterHours,
     timeZone: TimeZone.resolve(config?.timeZone, machineZone).name,
     ownerSource: register.ownerSource,
+    levelNames: config === null ? DEFAULT_LEVEL_NAMES : levelNamesOf({ team: config.levels.names, user: null, connector: null }),
     requireDecisionCard: register.requireDecisionCard,
     focus: config?.priorities ?? DEFAULT_PRIORITIES,
   }

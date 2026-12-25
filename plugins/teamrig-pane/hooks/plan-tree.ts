@@ -4,8 +4,9 @@
 // one, one added since the plan was read, every one while no plan is held: a teamrig older than interface 1.1, a
 // failed read) is not parked, holds no rank, works to its own due and lists after the placed ones by number; nothing
 // is read from the register's files in its place. Pure.
-import type { TaskRow, TaskStatus, TeamLeads } from '../types'
-import { dueTime, isTaskStatus, taskNumber, type WaitContext } from './core/read/index'
+import type { LevelNames, TaskRow, TaskStatus, TeamLeads } from '../types'
+import { ACTIVE_STATUSES, dueTime, isTaskStatus, taskNumber, type WaitContext } from './core/read/index'
+import { featuresByPart } from './feature-groups'
 import type { PlanDue, PlannedTask, PlanNeeder, PlanRead } from './plan-document'
 import { zoneNamed } from './zone'
 
@@ -16,7 +17,7 @@ const NO_AWAY: ReadonlySet<string> = new Set()
 
 /**
  * What treeOf reads from a snapshot (types/index.d.ts Snapshot): its tasks, the plan teamrig served for them (null
- * with none held), its clock, the team's NOT PICKED UP hours and zone, and who leads whom.
+ * with none held), its clock, the team's NOT PICKED UP hours, zone and level names, and who leads whom.
  */
 export type PlanSource = {
   readonly tasks: readonly TaskRow[]
@@ -24,6 +25,7 @@ export type PlanSource = {
   readonly now: number
   readonly notPickedUpAfterHours: number
   readonly timeZone: string
+  readonly levelNames: LevelNames
   readonly leads: TeamLeads | null
 }
 
@@ -41,6 +43,9 @@ export class PlanTree {
   readonly notPickedUpMs: number
   /** Who leads whom, for the card's Lead row (leads.ts). */
   readonly leads: TeamLeads | null
+  /** What the person calls each level of work. */
+  readonly levelNames: LevelNames
+  private readonly features: ReadonlyMap<string, string>
   private readonly rows: ReadonlyMap<string, PlannedTask>
   private readonly places: ReadonlyMap<string, number>
   private readonly finished: ReadonlyMap<string, string>
@@ -52,6 +57,8 @@ export class PlanTree {
     this.finished = new Map((source.plan?.finished ?? []).map(task => [task.id, task.workClass]))
     this.notPickedUpMs = source.notPickedUpAfterHours * HOUR_MS
     this.leads = source.leads
+    this.levelNames = source.levelNames
+    this.features = featuresByPart(source.tasks.filter(task => ACTIVE_STATUSES.includes(task.status)))
     const own = new Map(source.tasks.map(task => [task.id, task.status]))
     const needed = new Map(planned.flatMap(row => row.needs.map(need => [need.id, need.status] as const)))
     this.context = {
@@ -105,6 +112,11 @@ export class PlanTree {
     if (row !== undefined) return { workClass: row.workClass, score: row.score }
     const workClass = this.finished.get(task.id)
     return workClass === undefined ? undefined : { workClass, score: null }
+  }
+
+  /** The active feature the task is a part of; undefined for a part of none. */
+  featureOf(task: TaskRow): string | undefined {
+    return this.features.get(task.id)
   }
 
   /** The active tasks of other sessions that need the task, the one with the earliest date first. */

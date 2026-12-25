@@ -31,6 +31,9 @@ export function rowOf(task: Task): TaskRow {
     title: task.title,
     description: task.description,
     descriptionCut: task.descriptionCut,
+    level: task.level,
+    // The core this pane copies folds no subtasks yet: only teamrig's own document serves them.
+    openSubtasks: [],
     owner: task.owner,
     priority: task.priority,
     type: task.type,

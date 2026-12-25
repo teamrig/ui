@@ -29,6 +29,7 @@ import type {
 import { AT_TOP } from './body-scroll'
 import { EMPTY_CHANGES, NOTHING_KNOWN } from './changes'
 import { DEFAULT_PRIORITIES, DEFAULT_REGISTER, TimeZone } from './core/read/index'
+import { DEFAULT_LEVEL_NAMES } from './core/register/level-names'
 import { NO_DIFFS } from './diff'
 import { FIRST_FIELD, NO_LANDINGS } from './find-field'
 import { AT_LIST } from './nav'
@@ -52,6 +53,7 @@ export const EMPTY_SNAPSHOT: Snapshot = {
   notPickedUpAfterHours: DEFAULT_REGISTER.check.notPickedUpAfterHours,
   timeZone: TimeZone.UTC.name,
   ownerSource: DEFAULT_REGISTER.ownerSource,
+  levelNames: DEFAULT_LEVEL_NAMES,
   focus: DEFAULT_PRIORITIES,
   ownerCards: {},
   taskCounts: NO_TASK_COUNTS,
