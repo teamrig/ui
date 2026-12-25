@@ -20,6 +20,8 @@ import { RefFileReader } from '../hooks/ref-file'
 import { screenOf, type Screen } from '../hooks/screen'
 import { registerPaths, TaskRegisterSource } from '../hooks/source'
 import type { ViewLives } from '../hooks/steps'
+import { LiveTeam } from '../hooks/team-source'
+import { TeamWeeks } from '../hooks/team-weeks'
 import { fixedCli } from '../hooks/teamrig-cli'
 import type { PaneSize, Snapshot } from '../types'
 import { bodyColumns, paint, type Frame } from '../ui/paint'
@@ -29,18 +31,23 @@ import { fakeRead, type FakeDisk } from './fake-read'
 import { HOUR, MemoryFiles, NOW, S1, createLine, markLine, statusLine } from './fixtures'
 
 const HOME = '/Homes/tester'
-const TEAM = `${HOME}/.teamrig/teams/web`
+/** The kit home's team folders. */
+export const TEAMS = `${HOME}/.teamrig/teams`
+const TEAM = `${TEAMS}/web`
 /** The register of team `web`, where teamrig keeps it under the kit home. */
 export const EVENTS = `${TEAM}/state/events.jsonl`
 export const CONFIG = `${TEAM}/config.json`
 export const MARKS = `${TEAM}/state/inbox-marks.jsonl`
 export const INBOX = `${TEAM}/state/inbox/po.md`
 const WEB_TEAM = { team: { id: 'web' }, sessions: ['lead', 'po', 'security'], roles: { lead: 'lead' } }
-/** The readers of the views that read on their own: none, as these specs draw what the register's documents say. */
-const NO_READERS: ViewLives = { sizer: null, tracked: null, logging: null, teaming: null, scheduling: null, tallying: null, replying: null, overviewing: null }
+/** The readers no spec here needs yet: those of every view that reads on its own but the Teams tab's. */
+const NO_READERS: Omit<ViewLives, 'teaming'> = { sizer: null, tracked: null, logging: null, scheduling: null, tallying: null, replying: null, overviewing: null }
 
 /** The docked pane's columns and rows, and the machine's zone: UTC, so every time prints the same on each host. */
 type ShownOptions = {
+  /** The team the session is in, `web` when absent; `teams` names every team folder of the kit home, that one alone when absent. */
+  readonly team?: string
+  readonly teams?: readonly string[]
   readonly columns?: number
   readonly rows?: number
   readonly machineZone?: string
@@ -95,10 +102,12 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   let size = { columns: options.columns ?? 50, rows: options.rows ?? 40 }
   let columns = bodyColumns(size)
   let now = NOW
+  const team = options.team ?? 'web'
+  const teams = options.teams ?? [team]
   const disk: FakeDisk = {
-    env: { TEAMRIG_TEAM: 'web', TEAMRIG_PANE_GOALS_DOC: 'docs/ROADMAP.md' },
+    env: { TEAMRIG_TEAM: team, TEAMRIG_PANE_GOALS_DOC: 'docs/ROADMAP.md' },
     files,
-    folders: path => Promise.resolve(path === `${HOME}/.teamrig/teams` ? ['web'] : []),
+    folders: path => Promise.resolve(path === TEAMS ? [...teams] : []),
     home: HOME,
     cwd: '/work',
     machineZone: options.machineZone ?? 'UTC',
@@ -116,8 +125,9 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   const refFiles = new RefFileReader(files, refPlaces)
   const store = new MemoryStore({ ...INITIAL_STATE, size: options.paneSize ?? INITIAL_STATE.size })
   const register = new TaskRegisterSource(files, registerPaths(places.dirs), places.settings, places.team)
+  const documents = new DocumentSource(register, fixedCli({ kind: 'found', main: 'K/teamrig/dist/cli/main.js' }), { run: fakeRead(disk, () => now) })
   const live = new LiveRegister({
-    source: new DocumentSource(register, fixedCli({ kind: 'found', main: 'K/teamrig/dist/cli/main.js' }), { run: fakeRead(disk, () => now) }),
+    source: documents,
     sessionId: () => Promise.resolve(S1),
     now: () => Promise.resolve(now),
     publish: async change => {
@@ -127,6 +137,20 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     savePin: () => Promise.resolve(),
   })
   await live.refresh()
+  const weeks = new TeamWeeks(files, places.team.teamsDir, disk.folders, places.team.personHome)
+  const teaming = new LiveTeam(places.team.team, {
+    sessions: () => documents.sessionsRead,
+    weeks: ids => weeks.read(ids),
+    register: async () => {
+      const { tasks, ownerCards } = await store.read('snapshot')
+      return { tasks, ownerCards }
+    },
+    isShown: async () => (await store.read('view')) === 'team' && (await store.read('size')) !== 'minimized',
+    publish: async tree => {
+      await store.update('teamTree', () => tree)
+    },
+    now: () => Promise.resolve(now),
+  })
 
   const keys = { leave: { search: 'Esc: out', result: null, pane: 'x: quit' }, away: 'Keys are elsewhere', page: [] }
   const look = { noteHold: new NoteHold<Snapshot>(), wraps: new WrapCache(), hostOld: () => 'host too old', tieHint: TIE_HINT, keys }
@@ -152,7 +176,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     focus: () => Promise.resolve(),
     detailOf: task => details.load(task),
     readFile: file => refFiles.read(file),
-    lives: NO_READERS,
+    lives: { ...NO_READERS, teaming },
     logging: null,
     diffing: null,
     pinning: null,

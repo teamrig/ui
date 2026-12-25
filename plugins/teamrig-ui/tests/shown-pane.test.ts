@@ -1,13 +1,14 @@
 // What the pane says of a register's files, read without mounting the plugin (shown-pane.ts).
 import { expect, test } from 'claude-code/testing'
 import { LABEL_CELLS } from '../hooks/card'
-import { EVENT_VERSION } from '../hooks/core/read/index'
+import { EVENT_VERSION, type HireRecord, type RetireRecord } from '../hooks/core/read/index'
 import { barKeys, KEY_GROUPS } from '../hooks/keys-page'
 import { POLL_MS } from '../hooks/refresher'
 import { cells } from '../hooks/width'
 import { FIND_CLEAR_KEY } from '../ui/paint-head'
-import { HOUR, NOW, S1, createLine, iso, markLine, statusLine, updateLine, verifyingLine, waitingLine, type MemoryFiles } from './fixtures'
-import { CONFIG, EVENTS, INBOX, MARKS, showPane, webFiles, type ShownPane } from './shown-pane'
+import { HOUR, MemoryFiles, NOW, S1, S2, createLine, iso, markLine, statusLine, updateLine, verifyingLine, waitingLine } from './fixtures'
+import { CONFIG, EVENTS, INBOX, MARKS, TEAMS, showPane, webFiles, type ShownPane } from './shown-pane'
+import { hire, retire } from './team-fixtures'
 
 /** The columns a pane as wide as the docked one of pane.test.ts leaves its rows. */
 const COLUMNS = 48
@@ -885,4 +886,139 @@ test("the Keys page names every key a button of the pane answers, and each key i
   const named = KEY_GROUPS.flatMap(group => group.entries.map(entry => entry.key))
   expect([...seen].filter(key => !named.includes(key) && !barKeys().split(' ').includes(key))).toEqual([])
   expect(named.filter(key => !seen.has(key))).toEqual([])
+})
+
+/** A session of team acme, its team tree's folders beside it. */
+const IN_ACME = { ...WIDE, team: 'acme', teams: ['acme', 'tools', 'other'] }
+const API_INBOX = `${TEAMS}/acme/state/inbox/api.md`
+
+/** A hire log record as teamrig writes it to hires.jsonl: its format, and its time as an ISO string. */
+const hiringLine = (record: HireRecord | RetireRecord): string => JSON.stringify({ v: 2, ...record, at: iso(record.at) })
+
+/**
+ * The files of team acme: lead over web, web a sub-lead over api and ui; ui hired, qa hired and retired. Its child
+ * team tools, and another root team, other, another project's.
+ */
+function acmeFiles(): MemoryFiles {
+  const files = new MemoryFiles()
+  const acme = { team: { id: 'acme' }, sessions: ['lead', 'web', 'api', 'ui'], roles: { lead: 'lead' }, leads: { web: ['api', 'ui'] } }
+  files.write(`${TEAMS}/acme/config.json`, JSON.stringify(acme))
+  files.write(`${TEAMS}/acme/state/events.jsonl`, createLine('T7', { owner: 'api', by: 'lead', at: NOW - HOUR, title: 'Add the route' }))
+  files.write(
+    `${TEAMS}/acme/state/hires.jsonl`,
+    [hiringLine(hire('ui', NOW - 96 * HOUR)), hiringLine(hire('qa', NOW - 90 * HOUR)), hiringLine(retire('qa', NOW - 60 * HOUR))].join('\n'),
+  )
+  files.write(`${TEAMS}/tools/config.json`, JSON.stringify({ team: { id: 'tools', parent: 'acme' }, sessions: ['boss'], roles: { lead: 'boss' } }))
+  files.write(`${TEAMS}/other/config.json`, JSON.stringify({ team: { id: 'other' }, sessions: ['lead'], roles: { lead: 'lead' } }))
+  return files
+}
+
+/** acmeFiles with three lines in api's inbox, the first of them read. */
+function acmeInboxFiles(): MemoryFiles {
+  const files = acmeFiles()
+  files.write(`${TEAMS}/acme/state/inbox-marks.jsonl`, markLine('api', 1, S2, NOW, 'line one'))
+  files.write(API_INBOX, ['line one', '', 'line two', 'line three'].join('\n'))
+  return files
+}
+
+/** Whether a drawn line, trimmed, matches `pattern`. */
+const drawsLine = async (pane: ShownPane, pattern: RegExp) => (await pane.lines()).some(line => pattern.test(line.trim()))
+
+/** Presses the first stop drawn whose key starts with `start`. */
+async function pressFrom(pane: ShownPane, start: string): Promise<void> {
+  const key = (await pane.keys()).find(found => found.startsWith(start))
+  if (key === undefined) throw new Error(`no press on ${start}`)
+  await pane.press(key)
+}
+
+test("the Teams tab lists the tree of teams the session's team is in; a press on a row closes or opens what lies under it", async () => {
+  const pane = await showPane(acmeFiles(), IN_ACME)
+
+  await pane.press('team')
+  expect(await drawsLine(pane, /^▾ acme · 4 active · 1 retired \[Stats\]$/)).toBe(true)
+  expect(await drawsLine(pane, /● acme-api \[Wake\] \[Stats\]$/)).toBe(true)
+  expect(await drawsLine(pane, /● acme-ui \[Wake\] \[Stats\]$/)).toBe(true)
+  expect(await drawsLine(pane, /▸ retired \(1\)$/)).toBe(true)
+  expect(await drawsLine(pane, /○ acme-qa/)).toBe(false)
+  expect(await drawsLine(pane, /▾ tools · 1 active · 0 retired \[Stats\]$/)).toBe(true)
+  expect(await drawsLine(pane, /\bother\b/)).toBe(false)
+  expect(await drawnBy(pane)).not.toMatch(/Add the route/)
+
+  // web leads, so its row holds two presses: its mark closes what it leads and a second opens it again, its name opens its
+  // card. The retired group's row opens the retired sessions; api's name opens api's card, as every session's does.
+  await pressFrom(pane, 'team:session:acme/web:')
+  expect(await drawsLine(pane, /● acme-api \[Wake\] \[Stats\]$/)).toBe(false)
+  expect(await drawsLine(pane, /▸ ● acme-web \(2\) · sub-lead \[Wake\] \[Stats\]$/)).toBe(true)
+  await pressFrom(pane, 'team:session:acme/web:')
+  expect(await drawsLine(pane, /● acme-api \[Wake\] \[Stats\]$/)).toBe(true)
+  expect(await drawsLine(pane, /│ Role {9}sub-lead · leads 2 sessions$/)).toBe(false)
+  await pressFrom(pane, 'team:card:session:acme/web:')
+  expect(await drawsLine(pane, /│ Role {9}sub-lead · leads 2 sessions$/)).toBe(true)
+  await pane.press('retired:acme')
+  expect(await drawsLine(pane, /○ acme-qa \[Stats\]$/)).toBe(true)
+  await pressFrom(pane, 'team:card:session:acme/api:')
+  expect(await drawsLine(pane, /│ Led by {7}web, then lead$/)).toBe(true)
+  expect(await drawsLine(pane, /│ Now {10}nothing in progress$/)).toBe(true)
+  expect(await drawsLine(pane, /│ Tasks {8}1 active · 0 done in 8 days$/)).toBe(true)
+})
+
+test("a session's card counts its unread inbox lines, and a press on the count opens that inbox at the first of them", async () => {
+  const pane = await showPane(acmeInboxFiles(), IN_ACME)
+
+  await pane.press('team')
+  await pressFrom(pane, 'team:card:session:acme/api:')
+  expect(await drawsLine(pane, /│ Inbox {8}2 unread$/)).toBe(true)
+  await pressFrom(pane, 'goto:inbox:session:acme/api:')
+  expect(await pane.lines()).toContain('inbox/api.md')
+  expect(await pane.lines()).toContain(`${API_INBOX} · line 3`)
+  // Landing on its first unread line, drawn bold.
+  expect(await isBold(pane, 'line two')).toBe(true)
+})
+
+test("the Teams tab's Find field draws the sessions it names under their leaders; Enter on one opens its card, and back from a page the card opens shows the tasks list", async () => {
+  const pane = await showPane(acmeInboxFiles(), IN_ACME)
+
+  await pane.press('team')
+  expect(await pane.field()).toMatchObject({ key: 'find', placeholder: 'id, name, role, scope…', text: '' })
+  await pane.type('api')
+  // The count, then api under its team and the leaders over it; the sessions and teams it leads nowhere near are not drawn.
+  expect(await drawsLine(pane, /^1 session matches$/)).toBe(true)
+  expect(await drawsLine(pane, /● acme-api \[Wake\] \[Stats\]$/)).toBe(true)
+  expect(await drawsLine(pane, /● acme-web\b/)).toBe(true)
+  expect(await drawsLine(pane, /● acme-ui\b/)).toBe(false)
+  expect(await drawsLine(pane, /\btools\b/)).toBe(false)
+  expect(await pane.field()).toMatchObject({ key: 'find', submitLabel: 'open' })
+
+  // Enter on the one match opens its card, and Enter again leaves it open.
+  await pane.enter('api')
+  expect(await drawsLine(pane, /│ Led by {7}web, then lead$/)).toBe(true)
+  await pane.enter('api')
+  expect(await drawsLine(pane, /│ Led by {7}web, then lead$/)).toBe(true)
+
+  // The card's inbox count opens that inbox in the Tasks view; back shows the tasks list, never the Teams tab's search
+  // drawn as one of tasks.
+  await pressFrom(pane, 'goto:inbox:')
+  expect(await pane.lines()).toContain('inbox/api.md')
+  await pane.press('back')
+  expect(await drawsLine(pane, /match/)).toBe(false)
+  expect(await pane.lines()).not.toContain('inbox/api.md')
+  expect(await pane.keys()).toContain('mine')
+})
+
+test("the Teams tab and the Tasks view share one search: a switch between them closes it, so neither draws the other's", async () => {
+  const pane = await showPane(acmeFiles(), IN_ACME)
+
+  await pane.press('team')
+  await pane.type('api')
+  expect(await drawsLine(pane, /^1 session matches$/)).toBe(true)
+  await pane.press('tasks')
+  expect(await drawsLine(pane, /match/)).toBe(false)
+  // The closed search draws the field in a new round, empty, so an engine drops what was typed in it.
+  expect(await pane.field()).toMatchObject({ key: 'find:1', text: '' })
+
+  await pane.type('route')
+  expect(await drawsLine(pane, /^1 task matches$/)).toBe(true)
+  await pane.press('team')
+  expect(await drawsLine(pane, /match/)).toBe(false)
+  expect(await drawsLine(pane, /^▾ tools · 1 active · 0 retired \[Stats\]$/)).toBe(true)
 })
