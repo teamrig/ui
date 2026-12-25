@@ -21,6 +21,7 @@ import { findPlaces } from '../hooks/places'
 import { runPress, submitFind, typeFind, type PressDeps } from '../hooks/press'
 import { RefFileReader } from '../hooks/ref-file'
 import { screenOf, type Screen } from '../hooks/screen'
+import { PaneSizer } from '../hooks/size'
 import { registerPaths, TaskRegisterSource } from '../hooks/source'
 import { LiveStats } from '../hooks/stats-source'
 import type { ViewLives } from '../hooks/steps'
@@ -47,15 +48,19 @@ export const EVENTS = `${TEAM}/state/events.jsonl`
 export const CONFIG = `${TEAM}/config.json`
 export const MARKS = `${TEAM}/state/inbox-marks.jsonl`
 export const INBOX = `${TEAM}/state/inbox/po.md`
+/** The file that names the team of the project at /work. */
+export const POINTER = '/work/.teamrig.json'
 const WEB_TEAM = { team: { id: 'web' }, sessions: ['lead', 'po', 'security'], roles: { lead: 'lead' } }
 /** The readers no spec here needs yet: those of every view that reads on its own but Changes, Log, Teams and Stats. */
-const NO_READERS: Omit<ViewLives, 'logging' | 'teaming' | 'tallying' | 'tracked'> = { sizer: null, scheduling: null, replying: null, overviewing: null }
+const NO_READERS: Omit<ViewLives, 'logging' | 'teaming' | 'tallying' | 'tracked' | 'sizer'> = { scheduling: null, replying: null, overviewing: null }
 
 /** The docked pane's columns and rows, and the machine's zone: UTC, so every time prints the same on each host. */
 type ShownOptions = {
   /** The team the session is in, `web` when absent; `teams` names every team folder of the kit home, that one alone when absent. */
   readonly team?: string
   readonly teams?: readonly string[]
+  /** Whether the project's pointer file alone names the team, the session in a folder under it: the spec writes POINTER. */
+  readonly isPointed?: boolean
   /** The `stats` document teamrig serves for what a run asked; servedStats' own when absent. */
   readonly stats?: (asked: StatsAsked) => JsonRecord
   /** The git the Changes view runs; one that knows no repo when absent. */
@@ -121,12 +126,13 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   let now = NOW
   const team = options.team ?? 'web'
   const teams = options.teams ?? [team]
+  const cwd = options.isPointed === true ? '/work/app' : '/work'
   const disk: FakeDisk = {
-    env: { TEAMRIG_TEAM: team, TEAMRIG_PANE_GOALS_DOC: 'docs/ROADMAP.md' },
+    env: { ...(options.isPointed === true ? {} : { TEAMRIG_TEAM: team }), TEAMRIG_PANE_GOALS_DOC: 'docs/ROADMAP.md' },
     files,
     folders: path => Promise.resolve(path === TEAMS ? [...teams] : []),
     home: HOME,
-    cwd: '/work',
+    cwd,
     machineZone: options.machineZone ?? 'UTC',
   }
   const places = await findPlaces(disk)
@@ -145,6 +151,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   const cli = fixedCli({ kind: 'found', main: 'K/teamrig/dist/cli/main.js' })
   const readDisk = fakeRead(disk, () => now)
   const documents = new DocumentSource(register, cli, { run: readDisk })
+  let pinned: string | null = null
   const live = new LiveRegister({
     source: documents,
     sessionId: () => Promise.resolve(S1),
@@ -152,10 +159,23 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     publish: async change => {
       await store.update('snapshot', change)
     },
-    loadPin: () => Promise.resolve(null),
-    savePin: () => Promise.resolve(),
+    loadPin: () => Promise.resolve(pinned),
+    savePin: async (_session, area) => {
+      pinned = area
+    },
   })
   await live.refresh()
+  let savedSize: unknown = options.paneSize
+  const sizer = new PaneSizer({
+    load: () => Promise.resolve(savedSize),
+    save: async value => {
+      savedSize = value
+    },
+    show: async value => {
+      await store.update('size', () => value)
+    },
+  })
+  await sizer.restore()
   const turnLog = places.team.turnLog
   const logging =
     turnLog === null
@@ -235,7 +255,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
       await diffing.refresh(fresh)
     },
   })
-  await tracked.addFolder('/work')
+  await tracked.addFolder(cwd)
   await tracked.refresh()
 
   const keys = { leave: { search: 'Esc: out', result: null, pane: 'x: quit' }, away: 'Keys are elsewhere', page: [] }
@@ -262,10 +282,10 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     focus: () => Promise.resolve(),
     detailOf: task => details.load(task),
     readFile: file => refFiles.read(file),
-    lives: { ...NO_READERS, logging, teaming, tallying, tracked },
+    lives: { ...NO_READERS, logging, teaming, tallying, tracked, sizer },
     logging,
     diffing,
-    pinning: null,
+    pinning: live,
     scheduling: null,
     pressing: null,
     acting: null,

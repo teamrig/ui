@@ -9,7 +9,7 @@ import { cells } from '../hooks/width'
 import { FIND_CLEAR_KEY } from '../ui/paint-head'
 import { FakeGit, WORK_REPO } from './fake-git'
 import { HOUR, MemoryFiles, NOW, S1, S2, createLine, iso, markLine, statusLine, updateLine, verifyingLine, waitingLine } from './fixtures'
-import { CONFIG, EVENTS, INBOX, MARKS, TEAMS, showPane, webFiles, type ShownPane } from './shown-pane'
+import { CONFIG, EVENTS, INBOX, MARKS, POINTER, TEAMS, showPane, webFiles, type ShownPane } from './shown-pane'
 import { PRICING_TASK, servedStats, statsTask } from './served-documents'
 import { hire, retire } from './team-fixtures'
 
@@ -1404,4 +1404,112 @@ test('a worktree removed while the session works leaves the Changes view, with n
   expect(git.runs.length).toBe(before)
   expect(await drawnBy(pane)).toMatch(/No git repo yet/)
   expect(await drawnBy(pane)).not.toMatch(/WARN|no branch/)
+})
+
+/** Team `web` named by its project's pointer file alone, its sessions lead and api, one task of api's; no inbox read ties the tab. */
+function pointedFiles(): MemoryFiles {
+  const files = filesOf([createLine('T7', { owner: 'api', by: 'lead', at: NOW - HOUR, title: 'Ship the api' })])
+  files.write(POINTER, JSON.stringify({ team: 'web' }))
+  // The sessions are listed from the lead down, so the config names its lead, as every team's does.
+  files.write(CONFIG, JSON.stringify({ sessions: ['lead', 'api'], roles: { lead: 'lead' } }))
+  files.remove(MARKS)
+  return files
+}
+
+test('with no folder named, it reads the register teamrig keeps for the team its pointer file names', async () => {
+  const pane = await showPane(pointedFiles(), { isPointed: true })
+  await pane.press('all')
+  expect(await drawnBy(pane)).toMatch(/Ship the api/)
+})
+
+test("a tab tied to no session lists its team's sessions; a press on one ties the tab to it, as /teamrig-ui <session> does", async () => {
+  const pane = await showPane(pointedFiles(), { ...WIDE, isPointed: true })
+  const lines = await pane.lines()
+  expect(lines).toContain('This tab is not tied to a session of team web yet. Press the one this tab is:')
+  expect(lines).toContain('lead   api')
+  expect(lines).toContain('(or /teamrig-ui <session>)')
+  const pins = async () => (await keysUnder(pane, 'pin:')).map(key => key.split(':')[1])
+  expect(await pins()).toEqual(['lead', 'api'])
+  // The Inbox view, which needs a session too, lists them the same.
+  await pane.press('inbox')
+  expect(await pins()).toEqual(['lead', 'api'])
+  await pane.press('tasks')
+
+  const [api] = await keysUnder(pane, 'pin:api:')
+  if (api === undefined) throw new Error('no press on api')
+  await pane.press(api)
+  expect(await drawnBy(pane)).toMatch(/^api \(pinned\) · 1 active/m)
+  expect(await drawnBy(pane)).toMatch(/Ship the api/)
+  expect(await pins()).toEqual([])
+})
+
+test('a title line leads the docked tasks, Changes and Log views: the session as its tab title names it, [web] api', async () => {
+  const pane = await showPane(pointedFiles(), { isPointed: true })
+  const [api] = await keysUnder(pane, 'pin:api:')
+  if (api === undefined) throw new Error('no press on api')
+  await pane.press(api)
+  for (const view of ['changes', 'log', 'tasks']) {
+    await pane.press(view)
+    expect((await pane.lines())[0]).toBe('[web] api (pinned)')
+  }
+})
+
+test('a filter holds across the all and Changes views', async () => {
+  const pane = await showPane(webFiles())
+  await pane.press('count:not-started')
+  expect(await drawnBy(pane)).toMatch(/^showing not started only/m)
+  await pane.press('all')
+  expect(await drawnBy(pane)).toMatch(/Rotate the local URI/)
+  await pane.press('mine')
+  await pane.press('changes')
+  await pane.press('tasks')
+  expect(await drawnBy(pane)).toMatch(/^showing not started only/m)
+})
+
+test('resized to a narrow dock, it wraps every word of an open card inside the frame', async () => {
+  const title = 'Ship the task pane with a title long enough to wrap'
+  const note = 'a status note that also needs to wrap'
+  const files = filesOf([
+    createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, priority: 1, due: '2026-10-14', title }),
+    statusLine('T1', 'po', NOW - HOUR / 2, 'waiting', note, 'evidence long enough to wrap too'),
+  ])
+  const pane = await showPane(files)
+  await pane.press('waiting:T1')
+  for (const columns of [30, 20, 12]) {
+    // Rows enough for the whole card: the painter cuts what runs past the frame, so a word missing is one drawn outside it.
+    pane.resize(columns, 200)
+    const lines = await pane.lines()
+    expect(lines.filter(line => cells(line) > columns - 2)).toEqual([])
+    const words = lines.join('').replace(/[\s│┃]/g, '')
+    for (const text of [title, note]) expect(words).toContain(text.replaceAll(' ', ''))
+  }
+})
+
+test('the switch leads the tasks and Changes views at every width, wrapping rather than clipping a row', async () => {
+  const views = ['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies']
+  const pane = await showPane(webFiles())
+  for (const [view, after] of [['tasks', ['mine', 'all']], ['changes', []]] as const) {
+    await pane.press(view)
+    for (const columns of [50, 20, 12]) {
+      pane.resize(columns)
+      // Then the tasks view's mode buttons, past the Find row between them; the Changes view has no modes.
+      const keys = (await pane.keys()).filter(key => key !== 'find-key' && !key.startsWith('find'))
+      expect(keys.slice(0, 9 + after.length)).toEqual([...views, ...after])
+      if (view === 'changes') expect(keys).toEqual(views)
+      // The title line, then the switch: `[ Overview ] [ Tasks ] [ Changes ]` takes 34 cells, one row in a 50-column dock
+      // (48 inside its padding), three buttons on each row under it; at 20 and 12 columns a row a button.
+      const rows = (await pane.lines()).slice(1).filter(line => line.startsWith('[ '))
+      const counts = rows.slice(0, columns === 50 ? 3 : 9).map(row => row.split('[ ').length - 1)
+      expect(counts).toEqual(columns === 50 ? [3, 3, 3] : views.map(() => 1))
+    }
+    pane.resize(50)
+  }
+})
+
+test('from the minimized strip, Changes opens the pane in full on the Changes view', async () => {
+  const pane = await showPane(webFiles(), { paneSize: 'minimized' })
+  await pane.press('changes')
+  expect(await drawnBy(pane)).toMatch(/No git repo yet/)
+  // The switch, then the Find row under it.
+  expect(await pane.keys()).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'find-key', 'find'])
 })
