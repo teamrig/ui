@@ -1385,39 +1385,56 @@ export type PaneState = {
   overviewToggled: readonly string[]
 }
 
-/**
- * The keys the dock keeps under shape tags (hooks/register.tsx SNAPSHOT_SHAPE, CARDS_SHAPE, CHANGES_SHAPE, KNOWN_SHAPE,
- * NAV_SHAPE, FILES_SHAPE, DIFFS_SHAPE, COPIES_SHAPE, LOG_SHAPE, RING_SHAPE, SETUP_SHAPE, SCROLL_SHAPE, TEAM_SHAPE,
- * MEETINGS_SHAPE, STATS_SHAPE, REPLIES_SHAPE, OVERVIEW_SHAPE), so a reload never draws a value an older pane wrote: the
- * snapshot, the open cards, the changes, the known repos, the places, the pages' details and the file pages' reads, the
- * open diffs, the outside files' copies, the Log view's list and page, the focus ring's landings, the setup, the body's
- * window, the team tree, the meetings, the Stats tab's numbers, the replies owed and the decisions.
- */
-export type ShapedPaneKey =
-  | 'snapshot'
-  | 'expanded'
-  | 'changes'
-  | 'known'
-  | 'diffs'
-  | 'copies'
-  | 'logList'
-  | 'logPage'
-  | 'previousConversation'
-  | 'nav'
-  | 'pages'
-  | 'filePages'
-  | 'ring'
-  | 'setup'
-  | 'bodyScroll'
-  | 'teamTree'
-  | 'meetings'
-  | 'stats'
-  | 'replies'
-  | 'overview'
-
 declare module 'claude-code' {
   interface PluginState {
-    // The pane's state as the engine keeps it: each key of PaneState, those of ShapedPaneKey under their shape tags.
-    'teamrig-ui': { [K in keyof PaneState]: K extends ShapedPaneKey ? Shaped<PaneState[K]> : PaneState[K] }
+    // The pane's state as the engine keeps it. Each key is written out, never mapped over PaneState: Claude Code reads
+    // the names off this text, and a mapped type names none. The `Shaped` ones are kept under a shape tag
+    // (hooks/register.tsx SNAPSHOT_SHAPE and the other `_SHAPE` tags), so a reload never draws a value an older pane wrote.
+    'teamrig-ui': {
+      snapshot: Shaped<PaneState['snapshot']>
+      mode: PaneState['mode']
+      expanded: Shaped<PaneState['expanded']>
+      tasksFolded: PaneState['tasksFolded']
+      size: PaneState['size']
+      view: PaneState['view']
+      changes: Shaped<PaneState['changes']>
+      known: Shaped<PaneState['known']>
+      diffs: Shaped<PaneState['diffs']>
+      copies: Shaped<PaneState['copies']>
+      logList: Shaped<PaneState['logList']>
+      logPage: Shaped<PaneState['logPage']>
+      previousConversation: Shaped<PaneState['previousConversation']>
+      requirements: PaneState['requirements']
+      filter: PaneState['filter']
+      nav: Shaped<PaneState['nav']>
+      pages: Shaped<PaneState['pages']>
+      filePages: Shaped<PaneState['filePages']>
+      findField: PaneState['findField']
+      ring: Shaped<PaneState['ring']>
+      banner: PaneState['banner']
+      previousOpen: PaneState['previousOpen']
+      setup: Shaped<PaneState['setup']>
+      bodyScroll: Shaped<PaneState['bodyScroll']>
+      teamTree: Shaped<PaneState['teamTree']>
+      teamToggled: PaneState['teamToggled']
+      meetings: Shaped<PaneState['meetings']>
+      meetingsOpen: PaneState['meetingsOpen']
+      meetingAnswer: PaneState['meetingAnswer']
+      meetingAsked: PaneState['meetingAsked']
+      sessionAnswer: PaneState['sessionAnswer']
+      ownerAct: PaneState['ownerAct']
+      stats: Shaped<PaneState['stats']>
+      statsScope: PaneState['statsScope']
+      statsRange: PaneState['statsRange']
+      statsList: PaneState['statsList']
+      statsFrom: PaneState['statsFrom']
+      statsToggled: PaneState['statsToggled']
+      doneToggled: PaneState['doneToggled']
+      replies: Shaped<PaneState['replies']>
+      repliesScope: PaneState['repliesScope']
+      overview: Shaped<PaneState['overview']>
+      overviewWindow: PaneState['overviewWindow']
+      overviewToggled: PaneState['overviewToggled']
+    }
   }
 }
