@@ -3,15 +3,18 @@
 // dedicated UI's painter. A test that mounts the plugin pays for loading all of its hooks; one over this pays for none.
 // What only the engine shows (theme colors, focus, scroll, the hooks' own wiring) stays in pane.test.ts.
 import { settle, type Settled } from '../hooks/body-scroll'
+import { EMPTY_CHANGES, knownOf, LiveChanges } from '../hooks/changes'
 import { TIE_HINT } from '../hooks/command'
 import { TaskDetails, type RefPlaces } from '../hooks/details'
+import { LiveDiffs, NO_DIFFS } from '../hooks/diff'
 import { DocumentSource } from '../hooks/document-source'
 import { FIRST_MEMO, type KeysMemo } from '../hooks/find-field'
 import { headOf, type FindRow, type Head } from '../hooks/head'
 import { WrapCache } from '../hooks/layout'
-import { LiveRegister } from '../hooks/live'
+import { LiveRegister, TICK_MS } from '../hooks/live'
 import { currentPlace } from '../hooks/nav'
 import { NoteHold } from '../hooks/note-hold'
+import { LiveCopies, NO_COPIES } from '../hooks/outside-copies'
 import { INITIAL_STATE } from '../hooks/pane-state'
 import { MemoryStore } from '../hooks/pane-store'
 import { findPlaces } from '../hooks/places'
@@ -30,6 +33,7 @@ import type { PaneSize, Snapshot } from '../types'
 import { bodyColumns, paint, type Frame } from '../ui/paint'
 import { findRowOf, hitOf, ringOrder, stopText } from '../ui/ring'
 import type { Run } from '../ui/run'
+import { FakeGit } from './fake-git'
 import { fakeRead, type FakeDisk } from './fake-read'
 import { HOUR, MemoryFiles, NOW, S1, createLine, markLine, statusLine } from './fixtures'
 import { askedOf, printed, servedStats, statsAskedOf, type StatsAsked } from './served-documents'
@@ -44,8 +48,8 @@ export const CONFIG = `${TEAM}/config.json`
 export const MARKS = `${TEAM}/state/inbox-marks.jsonl`
 export const INBOX = `${TEAM}/state/inbox/po.md`
 const WEB_TEAM = { team: { id: 'web' }, sessions: ['lead', 'po', 'security'], roles: { lead: 'lead' } }
-/** The readers no spec here needs yet: those of every view that reads on its own but the Log view and the Teams and Stats tabs. */
-const NO_READERS: Omit<ViewLives, 'logging' | 'teaming' | 'tallying'> = { sizer: null, tracked: null, scheduling: null, replying: null, overviewing: null }
+/** The readers no spec here needs yet: those of every view that reads on its own but Changes, Log, Teams and Stats. */
+const NO_READERS: Omit<ViewLives, 'logging' | 'teaming' | 'tallying' | 'tracked'> = { sizer: null, scheduling: null, replying: null, overviewing: null }
 
 /** The docked pane's columns and rows, and the machine's zone: UTC, so every time prints the same on each host. */
 type ShownOptions = {
@@ -54,6 +58,8 @@ type ShownOptions = {
   readonly teams?: readonly string[]
   /** The `stats` document teamrig serves for what a run asked; servedStats' own when absent. */
   readonly stats?: (asked: StatsAsked) => JsonRecord
+  /** The git the Changes view runs; one that knows no repo when absent. */
+  readonly git?: FakeGit
   readonly columns?: number
   readonly rows?: number
   readonly machineZone?: string
@@ -82,7 +88,12 @@ export type ShownPane = {
   enter(words: string): Promise<void>
   /** Draws the pane `columns` wide from now on, and `rows` tall when given, as a dock the person drags. */
   resize(columns: number, rows?: number): void
-  /** Moves the clock on by `ms` and reads the register again, then what the Log view shows, as the pane's polls do. */
+  /** Writes `text` to the file at `path` as the session's Write tool does, the pane told ahead of the write and after it. */
+  write(path: string, text: string): Promise<void>
+  /**
+   * Moves the clock on by `ms` and reads the register again, then what the Log view shows, then the changes, as the
+   * pane's polls do: the changes only when something may have moved them, or once a TICK_MS has passed.
+   */
   poll(ms: number): Promise<void>
 }
 
@@ -190,6 +201,42 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     },
     now: () => Promise.resolve(now),
   })
+  const git = options.git ?? new FakeGit({ roots: {}, statuses: {} })
+  const runGit = async (args: readonly string[], cwd: string) => git.run(args, cwd)
+  const copying = new LiveCopies(
+    {
+      files,
+      isOutsideGit: path => tracked.isOutsideGit(path),
+      publish: async kept => {
+        await store.update('copies', () => kept)
+      },
+    },
+    { copies: NO_COPIES, outside: [] },
+  )
+  const diffing = new LiveDiffs(
+    {
+      git: runGit,
+      outside: path => copying.diff(path),
+      publish: async opened => {
+        await store.update('diffs', () => opened)
+      },
+    },
+    { diffs: NO_DIFFS, changes: EMPTY_CHANGES },
+  )
+  const tracked = new LiveChanges({
+    git: runGit,
+    exists: async path => (await files.stamp(path)) !== null || (await files.list(path)) !== null,
+    publish: async fresh => {
+      await store.update('changes', () => fresh)
+      await store.update('known', () => knownOf(fresh))
+    },
+    onRead: async fresh => {
+      await copying.keep(fresh.outside)
+      await diffing.refresh(fresh)
+    },
+  })
+  await tracked.addFolder('/work')
+  await tracked.refresh()
 
   const keys = { leave: { search: 'Esc: out', result: null, pane: 'x: quit' }, away: 'Keys are elsewhere', page: [] }
   const look = { noteHold: new NoteHold<Snapshot>(), wraps: new WrapCache(), hostOld: () => 'host too old', tieHint: TIE_HINT, keys }
@@ -215,9 +262,9 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     focus: () => Promise.resolve(),
     detailOf: task => details.load(task),
     readFile: file => refFiles.read(file),
-    lives: { ...NO_READERS, logging, teaming, tallying },
+    lives: { ...NO_READERS, logging, teaming, tallying, tracked },
     logging,
-    diffing: null,
+    diffing,
     pinning: null,
     scheduling: null,
     pressing: null,
@@ -250,10 +297,17 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
       size = { columns: wide, rows }
       columns = bodyColumns(size)
     },
+    write: async (path, text) => {
+      await copying.before(path)
+      files.write(path, text)
+      await copying.after(path, true)
+      await tracked.noteWrite(path)
+    },
     poll: async ms => {
       now += ms
       await live.refresh()
       await logging?.poll()
+      await tracked.refresh(ms >= TICK_MS)
     },
   }
 }
