@@ -8,11 +8,15 @@ import { machineZoneOf } from '../hooks/zone'
 import { DISK_CLI_FILES, DISK_FILES } from './disk'
 import { Processes } from './processes'
 import { ownLook, runProgram } from './program'
+import { lookUpProgramsOnPathOnly } from './program-lookup'
 import { TeamFront, uiArgs } from './team-front'
 import { WatchedStore } from './watched-store'
 
 /** The exit code of a command line the UI cannot read, as a shell's own usage errors answer. */
 const USAGE_CODE = 2
+
+// Before anything is started: see program-lookup.ts.
+lookUpProgramsOnPathOnly(process.env, process.platform)
 
 const args = uiArgs(process.argv.slice(2))
 if ('problem' in args) {
