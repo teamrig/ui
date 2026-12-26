@@ -132,6 +132,7 @@ export const NO_TEAM_FRONT: Front = {
     scheduling: null,
     pressing: null,
     acting: null,
+    resuming: null,
   },
   noting: null,
 }

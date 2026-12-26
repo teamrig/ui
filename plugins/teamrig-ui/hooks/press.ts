@@ -42,7 +42,8 @@ import { clearSearch, focusFind, go, openConversation, showMode, switchView, typ
  * A press in the body: a task's card opened or closed (`card`), a task's page (`page`), a reference file's (`file`)
  * or an inbox's (`inbox`), each with `from`, the key of the element it was pressed in, for back to land on; a Teams
  * tab key drawn inside a row (`team-key`); the session a tab tied to none ties to (`pin`); a meeting card's press
- * (`meeting`); a session row's act (`session-act`); a task card's owner act (`act`); a Stats tab pick (`stats`); a Replies tab pick (`replies`); an Overview tab pick (`overview`); a
+ * (`meeting`); a session row's act (`session-act`); a task card's owner act (`act`); a Stats tab pick (`stats`); a Replies tab pick (`replies`); an Overview tab pick (`overview`);
+ * a conversation continued in the pane's own tab (`resume`); a
  * heading that opens or closes what is under it (`fold`); a conversation's Log page (`log`); a Changes file's diff
  * opened or closed (`diff`).
  *
@@ -80,6 +81,7 @@ export type Press =
   | { readonly kind: 'stats'; readonly press: StatsPress }
   | { readonly kind: 'replies'; readonly press: RepliesPress }
   | { readonly kind: 'overview'; readonly press: OverviewPress }
+  | { readonly kind: 'resume'; readonly read: LogRead }
   | { readonly kind: 'fold'; readonly key: string }
   | { readonly kind: 'log'; readonly read: LogRead }
   | { readonly kind: 'diff'; readonly key: string }
@@ -96,6 +98,9 @@ export type PressesSession = { press(press: SessionPress): Promise<void> }
 /** The owner acts, as a press on a task card's act uses them. */
 export type PressesAct = { press(press: ActPress['press'], task: string): Promise<void> }
 
+/** The host tab's own way to continue a conversation, as a [Resume] press uses it (resume.ts). */
+export type ResumesConversation = { resume(read: LogRead): Promise<void> }
+
 /** The Log view's reader, as the presses use it: a conversation's page opened, and back from it. */
 export type ReadsLog = OpensLog & ClosesLog
 
@@ -106,8 +111,8 @@ export type FindSubmit = 'tasks' | 'team' | 'log' | 'changes'
  * What a press runs on: the store, the snapshot the drawing shows (its tasks, the session's own area, what a
  * conversation's title reads), the view shown and the Tasks view's place (a fold reads both), the front end's focus
  * ring, the readers of a card's detail and of a file, the view readers a switch folds, and a port for each reader
- * that acts outside the store. A port is null while the pane has no such reader (no team found, no teamrig CLI); its
- * press then does nothing outside the store.
+ * that acts outside the store. A port is null while the pane has no such reader (no team found, no teamrig CLI, a front
+ * end with no tab to continue a conversation in); its press then does nothing outside the store.
  */
 export type PressDeps = {
   readonly store: PaneStore
@@ -124,6 +129,7 @@ export type PressDeps = {
   readonly scheduling: PressesMeeting | null
   readonly pressing: PressesSession | null
   readonly acting: PressesAct | null
+  readonly resuming: ResumesConversation | null
 }
 
 /** The press a piece of a card's line holds, pressed in the element keyed `from`. */
@@ -151,6 +157,8 @@ export function pressOfPiece(piece: PressPiece, from: string): Press {
       return { kind: 'replies', press: piece.replies }
     case 'overview':
       return { kind: 'overview', press: piece.overview }
+    case 'resume':
+      return { kind: 'resume', read: piece.resumes }
   }
 }
 
@@ -231,6 +239,8 @@ export async function runPress(press: Press, deps: PressDeps): Promise<void> {
       return pickReplies(store, press.press, deps.lives)
     case 'overview':
       return pickOverview(store, press.press)
+    case 'resume':
+      return deps.resuming?.resume(press.read)
     case 'fold':
       return fold(store, press.key, deps.shown, deps.place)
     case 'log':

@@ -40,6 +40,7 @@ const PORTS: Ports = {
   scheduling: null,
   pressing: null,
   acting: null,
+  resuming: null,
 }
 
 /** The front end's own words on the keys, as a rig's look gives them. */

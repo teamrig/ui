@@ -65,6 +65,7 @@ type Asked = {
   readonly meetings: MeetingPress[]
   readonly sessions: SessionPress[]
   readonly acts: { press: OwnerActPress; task: string }[]
+  readonly resumes: LogRead[]
 }
 
 /** A push onto `list` as a port's method: it resolves once the ask is kept. */
@@ -77,7 +78,7 @@ function keeping<T>(list: T[]): (asked: T) => Promise<void> {
 
 /** Deps over `store` whose ports keep what they were asked, the pane showing the Tasks view's list as area `po`. */
 function deps(store: MemoryStore, changed: Partial<PressDeps> = {}): { readonly deps: PressDeps; readonly asked: Asked } {
-  const asked: Asked = { logs: [], closes: [], focused: [], diffs: [], pins: [], meetings: [], sessions: [], acts: [] }
+  const asked: Asked = { logs: [], closes: [], focused: [], diffs: [], pins: [], meetings: [], sessions: [], acts: [], resumes: [] }
   return {
     asked,
     deps: {
@@ -109,12 +110,13 @@ function deps(store: MemoryStore, changed: Partial<PressDeps> = {}): { readonly 
           return Promise.resolve()
         },
       },
+      resuming: { resume: keeping(asked.resumes) },
       ...changed,
     },
   }
 }
 
-const NO_PORTS: Partial<PressDeps> = { logging: null, diffing: null, pinning: null, scheduling: null, pressing: null, acting: null }
+const NO_PORTS: Partial<PressDeps> = { logging: null, diffing: null, pinning: null, scheduling: null, pressing: null, acting: null, resuming: null }
 
 /** An element whose head is words alone, but for `changed`. */
 const drawn = (changed: Partial<Drawn> = {}): Drawn => ({ key: 'row:T50', spans: [SPAN], wrap: 'wrap', toggle: null, ...changed })
@@ -155,6 +157,11 @@ describe('pressOfPiece', () => {
       name: 'an Overview tab window pick',
       piece: { kind: 'overview', span: SPAN, overview: { kind: 'window', window: 'day' } },
       press: { kind: 'overview', press: { kind: 'window', window: 'day' } },
+    },
+    {
+      name: 'a conversation to continue',
+      piece: { kind: 'resume', span: SPAN, resumes: CONVERSATION },
+      press: { kind: 'resume', read: CONVERSATION },
     },
   ]
   for (const { name, piece, press } of cases) {
@@ -292,6 +299,7 @@ describe('runPress', () => {
     await runPress({ kind: 'meeting', press: MEETING }, on)
     await runPress({ kind: 'session-act', press: SESSION }, on)
     await runPress({ kind: 'act', act: { task: 'T50', press: 'next' } }, on)
+    await runPress({ kind: 'resume', read: CONVERSATION }, on)
     expect(asked).toEqual({
       logs: [],
       closes: [],
@@ -301,6 +309,7 @@ describe('runPress', () => {
       meetings: [MEETING],
       sessions: [SESSION],
       acts: [{ press: 'next', task: 'T50' }],
+      resumes: [CONVERSATION],
     })
     expect(store.state).toEqual(INITIAL_STATE)
   })
@@ -313,6 +322,7 @@ describe('runPress', () => {
     await runPress({ kind: 'meeting', press: MEETING }, on)
     await runPress({ kind: 'session-act', press: SESSION }, on)
     await runPress({ kind: 'act', act: { task: 'T50', press: 'next' } }, on)
+    await runPress({ kind: 'resume', read: CONVERSATION }, on)
     expect(store.state).toEqual(INITIAL_STATE)
   })
 

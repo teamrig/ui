@@ -289,6 +289,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     scheduling: null,
     pressing: null,
     acting: null,
+    resuming: null,
   })
   return {
     lines: async () => (await draw()).frame.lines.map(line => line.map(run => run.text).join('').replace(/^ /, '').trimEnd()),

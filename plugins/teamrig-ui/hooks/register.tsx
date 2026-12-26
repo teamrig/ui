@@ -89,6 +89,7 @@ import { TaskRegisterSource, registerPaths, unlessMissing, type Files, type Regi
 import { WrapCache, dockLayout, type CardPart, type Drawn } from './layout'
 import { diffKey, noteKey, pieceKey, placeOf, pressesFrom, standInsOf } from './press-keys'
 import { buttonCells } from './pack'
+import { pressResume } from './resume'
 import { pressFill, STEP_FILL_KEY, STEP_FILL_LABEL, stepShown, stepsBlock, STEPS_KEY } from './steps-notice'
 import { barSpans, blankSpans, frameOf, placesOf, revealed, scrolledBy, viewOf, type FrameSlot, type Placed, type View } from './frame'
 import { scrolledTo, settle, type Settled } from './body-scroll'
@@ -1231,6 +1232,7 @@ export const register: Register = on => {
       scheduling,
       pressing,
       acting,
+      resuming: { resume: read => pressResume(read, args => $.command.run(args), line => $.ui.toast(line)) },
     })
     // A press in the head or the body.
     const run = (press: Press) => runPress(press, pressDeps())
