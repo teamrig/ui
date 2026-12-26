@@ -2,7 +2,7 @@
 // the home's .claude; the first teamrig install whose dist/cli/main.js is there; else the one beside the teamrig command
 // on the PATH (issue #119); why neither is, as one line.
 import { describe, expect, test } from 'claude-code/testing'
-import { CliHolder, claudeConfigFolder, cliArgv,findTeamrigCli, fixedCli, UI_LOOKUPS, pathFolders, pluginListPath, teamrigInstalls, type CliFiles } from '../hooks/teamrig-cli'
+import { CliHolder, claudeConfigFolder, cliArgv, failureLines, findTeamrigCli, fixedCli, UI_LOOKUPS, pathFolders, pluginListPath, teamrigInstalls, type CliFiles, type CliRun } from '../hooks/teamrig-cli'
 
 const HOME = 'D:\\profile'
 const LIST = 'D:/profile/.claude/plugins/installed_plugins.json'
@@ -232,6 +232,25 @@ describe('CliHolder', () => {
 
   test('a fixed CLI answers the one it was given', () => {
     expect(fixedCli({ kind: 'found', main: NEW_MAIN }).current()).toEqual({ kind: 'found', main: NEW_MAIN })
+  })
+})
+
+describe('failureLines', () => {
+  const REFUSAL = 'REFUSED acme-api (session api) has no card waiting on owner now'
+  const failed = (exitCode: number, stdout: string, stderr: string): CliRun => ({ exitCode, stdout, stderr, isStdoutTruncated: false })
+
+  test('a refusal is read from stdout, where teamrig prints it, with the lines that follow it', () => {
+    expect(failureLines(failed(2, `${REFUSAL}\n`, ''), 'meet api')).toEqual([REFUSAL])
+    expect(failureLines(failed(2, `a line before\n${REFUSAL}\nput off: T4\n`, ''), 'meet api')).toEqual([REFUSAL, 'put off: T4'])
+  })
+
+  test('a refusal goes before notes on stderr, which are not the reason', () => {
+    expect(failureLines(failed(2, `${REFUSAL}\n`, 'a note printed on the way\n'), 'meet api')).toEqual([REFUSAL])
+  })
+
+  test('with no refusal, stderr says why and other stdout is left out; with neither, the exit code', () => {
+    expect(failureLines(failed(1, 'some output\n', 'FAILED no register\n'), 'meet api')).toEqual(['FAILED no register'])
+    expect(failureLines(failed(1, 'some output\n', ''), 'meet api')).toEqual(['teamrig meet api exited 1'])
   })
 })
 

@@ -225,8 +225,24 @@ export function linesOf(text: string): string[] {
     .filter(line => line !== '')
 }
 
-/** Why a run of `teamrig <command>` failed: what it wrote to stderr, else its exit code. */
+/** How teamrig starts the line that says why it refused; the lines after it belong to the reason. */
+const REFUSED = 'REFUSED '
+
+/** The refusal teamrig printed on stdout, from its REFUSED line on; none when it printed no such line. */
+function refusalLines(stdout: string): string[] {
+  const lines = linesOf(stdout)
+  const start = lines.findIndex(line => line.startsWith(REFUSED))
+  return start === -1 ? [] : lines.slice(start)
+}
+
+/**
+ * Why a run of `teamrig <command>` failed: its refusal, else what it wrote to stderr, else its exit code. teamrig
+ * prints a refusal on stdout and a failure or a line it cannot read on stderr. The refusal goes first, as a refused
+ * command may have written notes to stderr before it, which are not the reason.
+ */
 export function failureLines(run: CliRun, command: string): string[] {
+  const refusal = refusalLines(run.stdout)
+  if (refusal.length > 0) return refusal
   const said = linesOf(run.stderr)
   return said.length > 0 ? said : [`teamrig ${command} exited ${run.exitCode}`]
 }
