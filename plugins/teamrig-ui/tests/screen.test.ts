@@ -75,6 +75,7 @@ const look = (changed: Partial<ScreenLook> = {}): ScreenLook => ({
   hostOld: running => `host ${running.major}.${running.minor}.${running.patch} is too old`,
   tieHint: null,
   keys: KEYS,
+  ownTab: null,
   ...changed,
 })
 
@@ -281,6 +282,23 @@ describe('the other views', () => {
     const inline = await screenOf(from({ view: 'log', logList: LOGS, logPage: LOG_PAGE }), look({ inline: true }))
     expect(inline.logTitle).toBe(null)
     expect(inline.body).toEqual(inlineLayout(logListBlocks(LOGS, clockOf(SNAP), SNAP, null), INLINE_MAX_ROWS))
+  })
+
+  test('Conversations offers [Resume] on the own tab’s earlier conversation in its list, its search and its page, docked alone', async () => {
+    const ownTab = { session: 'po', claude: 'c-2' }
+    const hits = searchLog(LOGS, SNAP, 'po')
+    const listed = await screenOf(from({ view: 'log', logList: LOGS }), look({ ownTab }))
+    expect(listed.body).toEqual(docked(logListBlocks(LOGS, clockOf(SNAP), SNAP, null, ownTab)))
+    expect(JSON.stringify(listed.body)).toContain('[Resume]')
+    const searching = await screenOf(from({ view: 'log', logList: LOGS, nav: SEARCH('po') }), look({ ownTab }))
+    expect(searching.body).toEqual(docked(logListBlocks(LOGS, clockOf(SNAP), SNAP, { query: 'po', hits }, ownTab)))
+    expect(JSON.stringify(searching.body)).toContain('[Resume]')
+    const paged = await screenOf(from({ view: 'log', logList: LOGS, logPage: LOG_PAGE }), look({ ownTab }))
+    expect(paged.body).toEqual(docked(logPageBlocks(LOG_PAGE, clockOf(SNAP), LOGS, SNAP, ownTab)))
+    expect(JSON.stringify(paged.body)).toContain('[Resume]')
+
+    const inline = await screenOf(from({ view: 'log', logList: LOGS }), look({ inline: true, ownTab }))
+    expect(JSON.stringify(inline.body)).not.toContain('[Resume]')
   })
 })
 

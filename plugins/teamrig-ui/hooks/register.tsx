@@ -89,7 +89,7 @@ import { TaskRegisterSource, registerPaths, unlessMissing, type Files, type Regi
 import { WrapCache, dockLayout, type CardPart, type Drawn } from './layout'
 import { diffKey, noteKey, pieceKey, placeOf, pressesFrom, standInsOf } from './press-keys'
 import { buttonCells } from './pack'
-import { pressResume } from './resume'
+import { pressResume, type OwnTab } from './resume'
 import { pressFill, STEP_FILL_KEY, STEP_FILL_LABEL, stepShown, stepsBlock, STEPS_KEY } from './steps-notice'
 import { barSpans, blankSpans, frameOf, placesOf, revealed, scrolledBy, viewOf, type FrameSlot, type Placed, type View } from './frame'
 import { scrolledTo, settle, type Settled } from './body-scroll'
@@ -348,6 +348,19 @@ async function focusOn($: Context, key: string): Promise<void> {
  */
 function ringOf($: Context): MoveFocus {
   return key => focusOn($, key)
+}
+
+/**
+ * The tab the pane is in, as [Resume] is offered in it (resume.ts); null for a tab that runs as no session, and when
+ * the engine does not say, since a drawing without the button beats none.
+ */
+async function ownTabOf($: Context): Promise<OwnTab | null> {
+  try {
+    const session = await $.env.get('TEAMRIG_SESSION')
+    return session === undefined || session === '' ? null : { session, claude: await $.session.id() }
+  } catch {
+    return null
+  }
 }
 
 /** The components spans draw with: each render hook passes those its surface resolved. */
@@ -1211,6 +1224,7 @@ export const register: Register = on => {
       hostOld: claudeCodeOldLine,
       tieHint: TIE_HINT,
       keys: KEYS_WORDS,
+      ownTab: await ownTabOf($),
     })
     keysMemo = screen.memo
     const { current, snap, at, scroll, body } = screen

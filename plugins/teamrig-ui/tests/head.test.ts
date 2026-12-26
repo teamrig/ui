@@ -84,6 +84,7 @@ async function shown(changed: Partial<PaneState> = {}, at: Partial<HeadLook> = {
     wraps: new WrapCache(),
     hostOld: () => 'host too old',
     tieHint: null,
+    ownTab: null,
   })
   return { screen, head: headOf(screen, look) }
 }

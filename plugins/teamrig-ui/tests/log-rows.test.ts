@@ -8,6 +8,7 @@ import { rowOf } from '../hooks/log'
 import { conversationKey, LOG_SEARCH_HINT, logListBlocks, logPageBlocks, logPageTitle } from '../hooks/log-rows'
 import { searchLog } from '../hooks/log-search'
 import type { Worked } from '../hooks/log-title'
+import { resumeSpan } from '../hooks/resume'
 import type { Block } from '../hooks/rows'
 import { clockOf } from '../hooks/zone'
 import { createLine } from './fixtures'
@@ -162,6 +163,26 @@ describe('logListBlocks', () => {
       { text: ' · 19:00 UTC–19:01 UTC · 2 lines', dim: true },
     ])
   })
+
+  test("an earlier conversation of the tab's own session has a [Resume] row under its press, in the list and its search; the running one and another session's have none", () => {
+    const list: LogList = {
+      kind: 'conversations',
+      hours: 24,
+      conversations: [
+        conversation('lead', 'c-2', '2026-10-19T20:10:00Z', '2026-10-19T20:20:00Z'),
+        conversation('api', 'c-9', '2026-10-19T19:45:00Z', '2026-10-19T19:55:00Z'),
+        conversation('lead', 'c-1', '2026-10-19T19:00:00Z', '2026-10-19T20:05:00Z'),
+      ],
+    }
+    const own = { session: 'lead', claude: 'c-2' }
+    const resume = (key: string) => [{ key: `${key}:resume`, spans: [resumeSpan({ session: 'lead', claude: 'c-1' })] }]
+    const cards = (blocks: Block[]) => blocks.slice(1).map(block => block.card)
+    expect(cards(logListBlocks(list, UTC, IDLE, null, own))).toEqual([undefined, undefined, resume('log:conv:lead:c-1')])
+    const search = { query: 'lead', hits: searchLog(list, IDLE, 'lead') }
+    expect(cards(logListBlocks(list, UTC, IDLE, search, own))).toEqual([undefined, resume('log-search:lead:c-1')])
+    // A tab of no known session offers none.
+    expect(cards(logListBlocks(list, UTC, IDLE))).toEqual([undefined, undefined, undefined])
+  })
 })
 
 describe('logPageBlocks', () => {
@@ -193,6 +214,14 @@ describe('logPageBlocks', () => {
     expect(words(logPageBlocks(shown, UTC, list, worked))[0]).toEqual(['log-page', ['T855 Pane: a readable Log view', 'lead · last 24 h · 1 line, the newest last']])
     // Another conversation of the session is not this page's.
     expect(words(logPageBlocks({ ...shown, claude: 'c-2' }, UTC, list, worked))[0]).toEqual(['log-page', ['lead', 'last 24 h · 1 line, the newest last']])
+  })
+
+  test("the page of an earlier conversation of the tab's own session has a [Resume] row under its title; the running one's and another session's have none", () => {
+    const titleCard = (own: { session: string; claude: string } | null) => logPageBlocks(page([entry('2026-10-19T20:01:00Z', 'prompt', 'a')]), UTC, { kind: 'reading' }, IDLE, own)[0]?.card
+    expect(titleCard({ session: 'lead', claude: 'c-2' })).toEqual([{ key: 'log-page:resume', spans: [resumeSpan({ session: 'lead', claude: 'c-1' })] }])
+    expect(titleCard({ session: 'lead', claude: 'c-1' })).toBeUndefined()
+    expect(titleCard({ session: 'api', claude: 'c-2' })).toBeUndefined()
+    expect(titleCard(null)).toBeUndefined()
   })
 
   test("logPageTitle is the page's title as its head draws it, for the trail over the page: the list's, else the session's name bold", () => {
