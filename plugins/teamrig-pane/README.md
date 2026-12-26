@@ -249,8 +249,10 @@ than the band scrolls in it. Neither press has a key of its own: a band's key wo
 empty prompt.
 
 Over the banner, a dim round frame of its own holds the area's previous conversation, so after a `/clear` the band
-says what came before. Its first row is a dim `previous conversation` label with two buttons: `open in pane` opens
-the pane at that conversation's page, and `all conversations` at the Conversations list. Under it, its title as the
+says what came before. Its first row is a dim `previous conversation` label with its buttons: `open in pane` opens
+the pane at that conversation's page; `resume`, only on an earlier conversation of the session the tab runs as,
+continues it in this tab (see [Conversations](#conversations)); and `all conversations` opens the pane at the
+Conversations list. Under it, its title as the
 Conversations list draws it (the tasks its session worked, else how it opened), cut at one line at the frame's
 whole width. A click on its title opens it: each task its session worked on a row of its own with its whole title,
 then when it ran and its count of lines, then how it opened when its tasks title it; a second click closes it. The
@@ -438,6 +440,12 @@ under their words, quotes and code blocks behind a dim bar, rules and tables. te
 characters, and a cut one says `cut, its end kept`. A `/clear` is a dim rule, `── 20:07 IDT · context cleared (/clear) ──`. The page holds the newest 256 KiB of text and
 says when it left older lines out; a file it could not read is named in a `Not all read` line, and the rest still
 shows.
+
+`[Resume]`, under a conversation in the list, in the search's results and under its page's title, continues that
+conversation in this tab: it runs Claude Code's own `/resume` with the conversation's id. Only an earlier
+conversation of the session the tab runs as (its `TEAMRIG_SESSION`) has it: another session's would continue in the
+wrong tab, and the one running now has nothing to go back to. When the command does not run, a toast says what to type
+instead. The view above the prompt draws none.
 
 While it shows, the list or the open page is read again on each 3 s poll: the session folders are listed, and an hour's
 file is read again only when its size or time moved. The Conversations button, from a page or another view, shows

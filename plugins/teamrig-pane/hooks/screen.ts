@@ -25,6 +25,7 @@ import type { NoteHold } from './note-hold'
 import { overviewBlocks } from './overview-rows'
 import { pageBlocks } from './page'
 import { repliesBlocks } from './replies-rows'
+import type { OwnTab } from './resume'
 import { EMPTY_SNAPSHOT, LOG_READING, NO_FILES, NOT_SETTING_UP, TEAM_READING } from './pane-state'
 import type { PaneStore } from './pane-store'
 import { isGitMissing, requirementBlocks, type HostOldLine } from './requirements'
@@ -66,6 +67,8 @@ export type ScreenLook = {
   readonly tieHint: TieHint
   /** This front end's words on where the keys go beside the pane, which the Keys page ends in. */
   readonly keys: KeysWords
+  /** The tab the pane is in, whose earlier conversations offer [Resume], docked only (resume.ts); null for a front end that can resume none. */
+  readonly ownTab: OwnTab | null
 }
 
 /** One drawing of the pane. */
@@ -118,6 +121,8 @@ export type Screen = {
  */
 export async function screenOf(store: PaneStore, look: ScreenLook): Promise<Screen> {
   const { inline, columns } = look
+  // Inline a card's rows show as plain rows, with no press on them.
+  const ownTab = inline ? null : look.ownTab
   let isMinimized = false
   let current: PaneView = 'tasks'
   let changed: PaneState['changes'] = EMPTY_CHANGES
@@ -239,8 +244,8 @@ export async function screenOf(store: PaneStore, look: ScreenLook): Promise<Scre
                       : current === 'inbox'
                       ? inboxBlocks(snap, search(inboxFound), look.tieHint)
                       : logShown === null
-                        ? logListBlocks(logs, clockOf(snap), snap, search(logFound))
-                        : logPageBlocks(logShown, clockOf(snap), logs, snap)
+                        ? logListBlocks(logs, clockOf(snap), snap, search(logFound), ownTab)
+                        : logPageBlocks(logShown, clockOf(snap), logs, snap, ownTab)
       const blocks = [...requirementBlocks(missing, look.hostOld), ...viewBlocks]
       // Inline, the bar's lines count in the capped rows.
       const cap = Math.min(INLINE_MAX_ROWS, look.bodyRows)

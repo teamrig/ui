@@ -89,6 +89,7 @@ import { TaskRegisterSource, registerPaths, unlessMissing, type Files, type Regi
 import { WrapCache, dockLayout, type CardPart, type Drawn } from './layout'
 import { diffKey, noteKey, pieceKey, placeOf, pressesFrom, standInsOf } from './press-keys'
 import { buttonCells } from './pack'
+import { isResumable, pressResume, type OwnTab } from './resume'
 import { pressFill, STEP_FILL_KEY, STEP_FILL_LABEL, stepShown, stepsBlock, STEPS_KEY } from './steps-notice'
 import { barSpans, blankSpans, frameOf, placesOf, revealed, scrolledBy, viewOf, type FrameSlot, type Placed, type View } from './frame'
 import { scrolledTo, settle, type Settled } from './body-scroll'
@@ -107,6 +108,8 @@ import {
   PREVIOUS_LABEL,
   PREVIOUS_OPEN_KEY,
   PREVIOUS_PRESS_KEY,
+  PREVIOUS_RESUME_KEY,
+  PREVIOUS_RESUME_LABEL,
   bannerBlock,
   currentTask,
   previousBlock,
@@ -349,6 +352,19 @@ function ringOf($: Context): MoveFocus {
   return key => focusOn($, key)
 }
 
+/**
+ * The tab the pane is in, as [Resume] is offered in it (resume.ts); null for a tab that runs as no session, and when
+ * the engine does not say, since a drawing without the button beats none.
+ */
+async function ownTabOf($: Context): Promise<OwnTab | null> {
+  try {
+    const session = await $.env.get('TEAMRIG_SESSION')
+    return session === undefined || session === '' ? null : { session, claude: await $.session.id() }
+  } catch {
+    return null
+  }
+}
+
 /** The components spans draw with: each render hook passes those its surface resolved. */
 type SpanComponents = Pick<Components, 'Text' | 'Link'>
 
@@ -528,6 +544,7 @@ async function drawBand($: Context, { Box, Button, Text, Link }: Components, sna
     if (conversation !== null) await openConversation(atomStore($), conversation, lives.logging())
   }
   const shown: LogRead = { session: previous.session, claude: previous.claude }
+  const own = await ownTabOf($)
   return (
     <Box flexDirection="column">
       <Box key={PREVIOUS_FRAME_KEY} flexDirection="column" borderStyle="round" borderDimColor paddingX={PREVIOUS_FRAME_PADDING}>
@@ -536,6 +553,14 @@ async function drawBand($: Context, { Box, Button, Text, Link }: Components, sna
             <Text dimColor>{PREVIOUS_LABEL}</Text>
           </Box>
           <Button key={PREVIOUS_OPEN_KEY} label={BANNER_OPEN_LABEL} variant="secondary" onPress={() => void openConversations(shown)} />
+          {isResumable(shown, own) ? (
+            <Button
+              key={PREVIOUS_RESUME_KEY}
+              label={PREVIOUS_RESUME_LABEL}
+              variant="secondary"
+              onPress={() => void pressResume(shown, args => $.command.run(args), line => $.ui.toast(line))}
+            />
+          ) : null}
           <Button key={PREVIOUS_ALL_KEY} label={PREVIOUS_ALL_LABEL} variant="secondary" onPress={() => void openConversations(null)} />
         </Box>
         <Box key={PREVIOUS_KEY}>
@@ -1210,6 +1235,7 @@ export const register: Register = on => {
       hostOld: claudeCodeOldLine,
       tieHint: TIE_HINT,
       keys: KEYS_WORDS,
+      ownTab: await ownTabOf($),
     })
     keysMemo = screen.memo
     const { current, snap, at, scroll, body } = screen
@@ -1231,6 +1257,7 @@ export const register: Register = on => {
       scheduling,
       pressing,
       acting,
+      resuming: { resume: read => pressResume(read, args => $.command.run(args), line => $.ui.toast(line)) },
     })
     // A press in the head or the body.
     const run = (press: Press) => runPress(press, pressDeps())
