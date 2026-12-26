@@ -89,7 +89,7 @@ import { TaskRegisterSource, registerPaths, unlessMissing, type Files, type Regi
 import { WrapCache, dockLayout, type CardPart, type Drawn } from './layout'
 import { diffKey, noteKey, pieceKey, placeOf, pressesFrom, standInsOf } from './press-keys'
 import { buttonCells } from './pack'
-import { pressResume, type OwnTab } from './resume'
+import { isResumable, pressResume, type OwnTab } from './resume'
 import { pressFill, STEP_FILL_KEY, STEP_FILL_LABEL, stepShown, stepsBlock, STEPS_KEY } from './steps-notice'
 import { barSpans, blankSpans, frameOf, placesOf, revealed, scrolledBy, viewOf, type FrameSlot, type Placed, type View } from './frame'
 import { scrolledTo, settle, type Settled } from './body-scroll'
@@ -108,6 +108,8 @@ import {
   PREVIOUS_LABEL,
   PREVIOUS_OPEN_KEY,
   PREVIOUS_PRESS_KEY,
+  PREVIOUS_RESUME_KEY,
+  PREVIOUS_RESUME_LABEL,
   bannerBlock,
   currentTask,
   previousBlock,
@@ -542,6 +544,7 @@ async function drawBand($: Context, { Box, Button, Text, Link }: Components, sna
     if (conversation !== null) await openConversation(atomStore($), conversation, lives.logging())
   }
   const shown: LogRead = { session: previous.session, claude: previous.claude }
+  const own = await ownTabOf($)
   return (
     <Box flexDirection="column">
       <Box key={PREVIOUS_FRAME_KEY} flexDirection="column" borderStyle="round" borderDimColor paddingX={PREVIOUS_FRAME_PADDING}>
@@ -550,6 +553,14 @@ async function drawBand($: Context, { Box, Button, Text, Link }: Components, sna
             <Text dimColor>{PREVIOUS_LABEL}</Text>
           </Box>
           <Button key={PREVIOUS_OPEN_KEY} label={BANNER_OPEN_LABEL} variant="secondary" onPress={() => void openConversations(shown)} />
+          {isResumable(shown, own) ? (
+            <Button
+              key={PREVIOUS_RESUME_KEY}
+              label={PREVIOUS_RESUME_LABEL}
+              variant="secondary"
+              onPress={() => void pressResume(shown, args => $.command.run(args), line => $.ui.toast(line))}
+            />
+          ) : null}
           <Button key={PREVIOUS_ALL_KEY} label={PREVIOUS_ALL_LABEL} variant="secondary" onPress={() => void openConversations(null)} />
         </Box>
         <Box key={PREVIOUS_KEY}>
