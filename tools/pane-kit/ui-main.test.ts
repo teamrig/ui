@@ -11,6 +11,13 @@ import { fileURLToPath } from 'node:url';
 const MAIN = fileURLToPath(new URL('../../plugins/teamrig-ui/ui/main.ts', import.meta.url));
 const KIT = new URL('./register.ts', import.meta.url).href;
 
+/** Windows' switch for looking a bare program name up on PATH only (ui/program-lookup.ts). */
+const PATH_ONLY_VAR = 'NoDefaultCurrentDirectoryInExePath';
+/** A module loaded before the entry that writes, as the process ends, the switch the entry left on. */
+const SWITCH_PROBE = `data:text/javascript,${encodeURIComponent(
+  `import { writeSync } from 'node:fs'; process.on('exit', () => writeSync(2, 'switch=' + process.env.${PATH_ONLY_VAR}));`,
+)}`;
+
 const ESC = '\u001b';
 /** The alternate screen taken and given back (ui/terminal.ts ENTER, LEAVE). */
 const TAKEN = `${ESC}[?1049h`;
@@ -32,6 +39,8 @@ interface RunOptions {
   /** Variables set over the test's own; an undefined one is unset. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly cwd?: string;
+  /** A module loaded before the entry. */
+  readonly probe?: string;
   /** Text a frame must show before the keys are sent; any frame will do when none. */
   readonly until?: string;
   /** Ends the input after the keys, as a pipe nobody writes to does (an AI CLI's shell tool). */
@@ -50,7 +59,8 @@ function envOf(over: Readonly<Record<string, string | undefined>>): Record<strin
 /** Runs the entry, sends `keys` once it drew a frame showing `until`, and resolves how it ended. */
 function ranWith(keys: string, options: RunOptions = {}): Promise<Ended> {
   return new Promise<Ended>((resolve, reject) => {
-    const child = spawn(process.execPath, [`--import=${KIT}`, MAIN, ...(options.args ?? [])], {
+    const loaded = options.probe === undefined ? [KIT] : [KIT, options.probe];
+    const child = spawn(process.execPath, [...loaded.map((url) => `--import=${url}`), MAIN, ...(options.args ?? [])], {
       env: envOf(options.env ?? {}),
       cwd: options.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -110,6 +120,12 @@ describe('the dedicated UI entry under node', () => {
     assert.equal(ended.code, 2);
     assert.ok(ended.err.startsWith('teamrig ui: unknown word "--bogus"'), ended.err);
     assert.equal(ended.out, '');
+  });
+
+  it('looks its programs up on PATH only under Windows, and changes nothing elsewhere', async () => {
+    const ended = await ranWith('q', { probe: SWITCH_PROBE, env: { [PATH_ONLY_VAR]: undefined } });
+    assert.equal(ended.code, 0);
+    assert.equal(ended.err, `switch=${process.platform === 'win32' ? '1' : 'undefined'}`);
   });
 });
 
