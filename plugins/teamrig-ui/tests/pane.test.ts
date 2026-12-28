@@ -769,7 +769,8 @@ test('/teamrig-ui <session> pins the session an id or a name names; a word namin
   const { clock, disk, opened, store } = await start(on, {}, { roots: {}, statuses: {} }, { USERPROFILE: HOME })
   const team = '/Homes/tester/.teamrig/teams/web'
   disk.write('/work/.teamrig.json', [JSON.stringify({ team: 'web' })])
-  disk.write(`${team}/config.json`, [JSON.stringify({ sessions: ['lead', 'api'], names: { api: 'web-backend' } })])
+  // The sessions are listed from the lead down, so the config names its lead, as every team's does.
+  disk.write(`${team}/config.json`, [JSON.stringify({ sessions: ['lead', 'api'], names: { api: 'web-backend' }, roles: { lead: 'lead' } })])
   disk.write(`${team}/state/events.jsonl`, [createLine('T7', { owner: 'api', by: 'lead', at: NOW - HOUR, title: 'Ship the api' })])
   // No inbox read names this conversation, so with no pin nothing ties the tab.
   disk.remove(MARKS)
@@ -1848,6 +1849,7 @@ test('the Find field, the Done page and the Keys page as the engine draws them: 
   expect(drawnField(drawn)).toEqual({ key: 'find', value: '' })
 
   // Enter on words one task matches opens its page, under a fresh field; back on the search, a fresh one holds its words.
+  await pane.input({ key: 'find', text: 'feed', kind: 'change' })
   await pane.input({ key: 'find', text: 'feed' })
   drawn = await pane.drawn()
   expect(keyedNode(drawn, 'page-head')).not.toBe(null)
