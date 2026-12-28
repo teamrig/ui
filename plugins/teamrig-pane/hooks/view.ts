@@ -156,6 +156,8 @@ const TASK_FIELDS: { readonly [K in keyof TaskRow]-?: K } = {
   answer: 'answer',
   decided: 'decided',
   after: 'after',
+  level: 'level',
+  openSubtasks: 'openSubtasks',
 }
 const FIELDS = Object.values(TASK_FIELDS)
 
@@ -219,6 +221,7 @@ export function sameView(a: Snapshot, b: Snapshot): boolean {
     a.notPickedUpAfterHours !== b.notPickedUpAfterHours ||
     a.timeZone !== b.timeZone ||
     a.ownerSource !== b.ownerSource ||
+    JSON.stringify(a.levelNames) !== JSON.stringify(b.levelNames) ||
     JSON.stringify(a.focus) !== JSON.stringify(b.focus) ||
     JSON.stringify(a.plan) !== JSON.stringify(b.plan) ||
     JSON.stringify(a.ownerCards) !== JSON.stringify(b.ownerCards) ||

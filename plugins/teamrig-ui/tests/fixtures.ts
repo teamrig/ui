@@ -2,6 +2,7 @@
 import { formatTasksWeek } from '../hooks/core/budget/task-week-summary'
 import { DEFAULT_PRIORITIES, DEFAULT_REGISTER, EVENT_VERSION, MARK_VERSION, TimeZone } from '../hooks/core/read/index'
 import { GOAL_RECORD_VERSION } from '../hooks/core/register/goals'
+import { DEFAULT_LEVEL_NAMES } from '../hooks/core/register/level-names'
 import { lineHash } from '../hooks/line-hash'
 import { treeOf, type PlanTree } from '../hooks/plan-tree'
 import type { StoredSpend } from '../hooks/core/read/index'
@@ -22,6 +23,7 @@ export const SNAPSHOT_SETTINGS: DrawnSettings = {
   notPickedUpAfterHours: NOT_PICKED_UP_HOURS,
   timeZone: TimeZone.UTC.name,
   ownerSource: DEFAULT_REGISTER.ownerSource,
+  levelNames: DEFAULT_LEVEL_NAMES,
   focus: DEFAULT_PRIORITIES,
 }
 /** What a team whose config sets none of the pane's settings reads with, on a machine whose zone is UTC. */
@@ -103,7 +105,7 @@ export function treeAt(
   goals: FoldGoals = {},
   spend: StoredSpend = NO_SPEND,
 ): PlanTree {
-  return treeOf(withPlan({ tasks, now, notPickedUpAfterHours, timeZone, leads, focus: DEFAULT_PRIORITIES, ownerSource: DEFAULT_REGISTER.ownerSource, goals, spend }))
+  return treeOf(withPlan({ tasks, now, notPickedUpAfterHours, timeZone, leads, levelNames: DEFAULT_LEVEL_NAMES, focus: DEFAULT_PRIORITIES, ownerSource: DEFAULT_REGISTER.ownerSource, goals, spend }))
 }
 
 /** The clock at `now` in `zone`, UTC unless given. */

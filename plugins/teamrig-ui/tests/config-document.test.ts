@@ -4,6 +4,7 @@
 // field, team list, zone or setting list is unreadable, and so is one missing a setting the pane draws with (T4742).
 import { describe, expect, test } from 'claude-code/testing'
 import { configOf } from '../hooks/config-document'
+import { DEFAULT_LEVEL_NAMES, LEVEL_PRESETS } from '../hooks/core/register/level-names'
 import { parseDocument, type JsonRecord, type ReadDocument } from '../hooks/read-document'
 import { CONTROL_SHOWN } from '../hooks/shown-text'
 import type { TeamSettings } from '../types'
@@ -73,6 +74,7 @@ function rows(swapped: readonly JsonRecord[] = []): JsonRecord[] {
 const SETTINGS: TeamSettings = {
   notPickedUpAfterHours: 36,
   timeZone: 'Asia/Jerusalem',
+  levelNames: DEFAULT_LEVEL_NAMES,
   ownerSource: 'boss',
   requireDecisionCard: false,
   focus: {
@@ -125,6 +127,14 @@ function unreadable(why: string): unknown {
 describe('configOf', () => {
   test("reads each setting the views take from the row of its key, in the document's zone", () => {
     expect(configOf(documentOf())).toEqual({ kind: 'read', value: { kind: 'team', team: 'kit', settings: SETTINGS }, problems: [] })
+  })
+
+  test('reads the level names teamrig settled, and its own words when a label cannot be read', () => {
+    const settingsWith = (levelNames: JsonRecord) => ({ kind: 'read', value: { kind: 'team', team: 'kit', settings: { ...SETTINGS, levelNames } }, problems: [] })
+    expect(configOf(documentOf({ levelNames: LEVEL_PRESETS.jira }))).toEqual(settingsWith(LEVEL_PRESETS.jira))
+    for (const broken of [{ ...LEVEL_PRESETS.jira, feature: { singular: 'Epic' } }, { goal: LEVEL_PRESETS.jira.goal }, 'jira']) {
+      expect(configOf(documentOf({ levelNames: broken }))).toEqual(settingsWith(DEFAULT_LEVEL_NAMES))
+    }
   })
 
   test('reads the ranking settings an older teamrig serves under focus', () => {

@@ -8,6 +8,7 @@
 import type { BarStatus, ExpandedTasks, LogRead, MeetingPress, OverviewWindow, OwnerActPress, RefFile, RepliesScope, SessionPress, Snapshot, StatsChoice, StatsListPick, StatsRange, TaskRow, TaskStatus, ViewMode } from '../types'
 import { actRows, type CardActs } from './act-rows'
 import { cardRows, GUIDE } from './card'
+import { nestUnderFeatures } from './feature-groups'
 import { teamSessions } from './leads'
 import { metaParts, whenWords } from './meta'
 import { treeOf, type PlanTree } from './plan-tree'
@@ -199,6 +200,10 @@ export const TITLE_GAP = '  '
 /** A task's title and its meta line are cut at this many lines each; with its card open, the title shows whole. */
 export const TITLE_LINES = 2
 export const META_LINES = 2
+/** At most this many of a task's open subtasks are listed under it; a dim line counts the rest. */
+export const MAX_SUBTASKS = 5
+/** How far a part sits in from the feature it is listed under. */
+const NEST = '  '
 /** Between the parts of a meta line. */
 export const SEPARATOR: Span = { text: ' · ', dim: true }
 
@@ -245,8 +250,8 @@ export function single(key: string, spans: Span[], hang?: Span): Block {
 }
 
 /** The meta line's parts (meta.ts) between dim dots, each dim unless a color says it needs a look. */
-function metaSpans(task: TaskRow, tree: PlanTree, viewer: string | null): Span[] {
-  return metaParts(task, tree, viewer).flatMap((part, i) => {
+function metaSpans(task: TaskRow, tree: PlanTree, viewer: string | null, isNested: boolean): Span[] {
+  return metaParts(task, tree, viewer, isNested).flatMap((part, i) => {
     const span: Span = part.color === undefined ? { text: part.text, dim: true } : part
     return i === 0 ? [span] : [SEPARATOR, span]
   })
@@ -270,20 +275,45 @@ export function titleRow(key: string, task: Titled, maxLines?: number): Row {
   }
 }
 
+/** `○ T12.2  Write the spec`, one dim line each: the task's open subtasks under its title, at most MAX_SUBTASKS, then how many more. */
+function subtaskRows(section: string, task: TaskRow, tree: PlanTree): Row[] {
+  const indent = indentOf(task)
+  const rows = task.openSubtasks.slice(0, MAX_SUBTASKS).map(({ n, title }): Row => ({
+    key: `${section}-subtask:${task.id}.${n}`,
+    spans: [indent, { text: `${GLYPH.open} ${task.id}.${n}${TITLE_GAP}${title}`, dim: true }],
+    hang: indent,
+    maxLines: 1,
+  }))
+  const left = task.openSubtasks.length - rows.length
+  if (left === 0) return rows
+  const { singular, plural } = tree.levelNames.subtask
+  return [...rows, { key: `${section}-subtasks-more:${task.id}`, spans: [indent, { text: `+${left} ${left === 1 ? singular : plural}`, dim: true }], hang: indent, maxLines: 1 }]
+}
+
+/** `row` moved in under the features it is listed under, `depth` of them, each line it wraps onto too. */
+function nestedRow(row: Row, depth: number): Row {
+  if (depth === 0) return row
+  const inset = NEST.repeat(depth)
+  return { ...row, spans: [{ text: inset }, ...row.spans], hang: { ...row.hang, text: `${inset}${row.hang?.text ?? ''}` } }
+}
+
 /**
  * `◐ T12  title`, the title cut at TITLE_LINES lines, and under it one dim meta line (meta.ts) cut at META_LINES;
  * with its card open, the title shows whole and the card (card.ts) takes the meta line's place, the owner's acts
  * (act-rows.ts, drawn from `acts`) at its bottom. `tree` is the snapshot's (meta.ts treeOf); `viewer` is the area
- * whose list it is (null in the all view): a task it does not own says whose it is.
+ * whose list it is (null in the all view): a task it does not own says whose it is. The task's open subtasks close the
+ * block, its card open or not; `depth` is how many features it is listed under (feature-groups.ts).
  */
-function taskBlock(section: string, task: TaskRow, expanded: ExpandedTasks, tree: PlanTree, viewer: string | null, acts: CardActs | null): Block {
+function taskBlock(section: string, task: TaskRow, expanded: ExpandedTasks, tree: PlanTree, viewer: string | null, acts: CardActs | null, depth: number): Block {
   const detail = expanded[task.id]
   const indent = indentOf(task)
   const key = taskKey(section, task.id)
   const title = titleRow(key, task, detail === undefined ? TITLE_LINES : undefined)
-  if (detail !== undefined) return { key, toggle: task.id, rows: [title], card: [...cardRows(section, task, detail, tree), ...actRows(section, task, acts, GUIDE)] }
-  const meta: Row = { key: `${section}-meta:${task.id}`, spans: [indent, ...metaSpans(task, tree, viewer)], hang: indent, maxLines: META_LINES }
-  return { key, toggle: task.id, rows: [title, meta] }
+  const inset = (rows: readonly Row[]) => rows.map(row => nestedRow(row, depth))
+  const subtasks = subtaskRows(section, task, tree)
+  if (detail !== undefined) return { key, toggle: task.id, rows: inset([title, ...subtasks]), card: [...cardRows(section, task, detail, tree), ...actRows(section, task, acts, GUIDE)] }
+  const meta: Row = { key: `${section}-meta:${task.id}`, spans: [indent, ...metaSpans(task, tree, viewer, depth > 0)], hang: indent, maxLines: META_LINES }
+  return { key, toggle: task.id, rows: inset([title, meta, ...subtasks]) }
 }
 
 /**
@@ -376,7 +406,7 @@ function filteredBlocks(snap: Snapshot, area: string, filter: BarStatus, expande
   const tasks = statusLines(snap.tasks, area, tree, filter)
   if (tasks.length === 0) return [single('none-filtered', [{ text: BAR_LOOK[filter].none, dim: true }])]
   if (filter === 'done-today') return tasks.map(task => doneBlock(task, expanded, tree))
-  return tasks.map(task => taskBlock(SECTION_KEY[filter], task, expanded, tree, area, acts))
+  return nestUnderFeatures(tasks).map(({ task, depth }) => taskBlock(SECTION_KEY[filter], task, expanded, tree, area, acts, depth))
 }
 
 /**
@@ -410,7 +440,8 @@ function mineBlocks(snap: Snapshot, expanded: ExpandedTasks, filter: BarStatus |
   if (filter !== null) return [...blocks, ...filteredBlocks(snap, view.area, filter, expanded, acts)]
   const pinned = snap.areaSource === 'pinned' ? view.area : null
   if (activeTotal === 0) blocks.push(single('none-active', [{ text: noneActiveText(view.askedTotal, pinned), dim: true }]))
-  const tasks = (status: BarStatus, list: readonly TaskRow[]) => list.map(task => taskBlock(SECTION_KEY[status], task, expanded, tree, view.area, acts))
+  const tasks = (status: BarStatus, list: readonly TaskRow[]) =>
+    nestUnderFeatures(list).map(({ task, depth }) => taskBlock(SECTION_KEY[status], task, expanded, tree, view.area, acts, depth))
   const done = view.doneToday.map(task => doneBlock(task, expanded, tree))
   const { counts } = view
   // An ask keeps its block key under the waiting status's (listRowKey), as the bar's waiting filter lists it so too.
@@ -443,7 +474,7 @@ function allBlocks(snap: Snapshot, expanded: ExpandedTasks, folded: ReadonlySet<
     // The first group sits under the buttons, already a gap away.
     const head = { ...sectionHeading(key, owner, `${mark} · ${group.active.length} active${waiting}${verifying}`, folded), opensSection: i > 0 }
     if (folded.has(key)) return [head]
-    return [head, ...group.active.map(task => taskBlock(group.owner, task, expanded, tree, null, acts))]
+    return [head, ...nestUnderFeatures(group.active).map(({ task, depth }) => taskBlock(group.owner, task, expanded, tree, null, acts, depth))]
   })
 }
 

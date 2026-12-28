@@ -77,6 +77,11 @@ function originOf(task: Fields): Pick<TaskRow, 'source' | 'isImported' | 'ref' |
   return { source: source.text('id'), isImported: source.text('kind') === CONNECTOR_KIND, ref: ref?.text('text') ?? null, item: itemOf(ref) }
 }
 
+/** The steps still open, by their number; a status this pane does not know is not drawn as open. */
+function openSubtasksOf(steps: readonly Fields[]): TaskRow['openSubtasks'] {
+  return steps.flatMap(step => (step.text('status') === 'open' ? [{ n: step.number('n'), title: step.text('title') }] : []))
+}
+
 function rowOf(task: Fields): TaskRow {
   return {
     id: task.text('id'),
@@ -111,6 +116,8 @@ function rowOf(task: Fields): TaskRow {
     answer: answerOf(task.partOrNull('answer')),
     decided: decisionOf(task.partOrNull('decided')),
     after: task.texts('after'),
+    level: task.textOrNull('level') === 'feature' ? 'feature' : null,
+    openSubtasks: openSubtasksOf(task.partsOrNull('subtasks') ?? []),
   }
 }
 

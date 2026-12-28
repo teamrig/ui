@@ -10,6 +10,7 @@
 import type { TaskRow, TaskStatus } from '../types'
 import { ACTIVE_STATUSES, dueTime, priorityText, TimeZone, unfinishedAfter, waitText, type WaitContext } from './core/read/index'
 import type { PlanDue, PlanNeeder } from './plan-document'
+import { isFeature } from './feature-groups'
 import type { PlanTree } from './plan-tree'
 import type { Span } from './rows'
 import type { Tone } from './tone'
@@ -187,6 +188,20 @@ export function typeWords(task: Pick<TaskRow, 'type' | 'critical'>): string | nu
   return task.critical ? `critical ${task.type}` : task.type
 }
 
+/**
+ * `Feature` and `2 of 5 finished` on a feature, in the person's own level name, the count left out while it has no
+ * part; `Feature T5` on a part its list does not draw under its feature (`isNested` false); none on any other task.
+ */
+export function featureWords(task: TaskRow, tree: PlanTree, isNested: boolean): string[] {
+  const name = tree.levelNames.feature.singular
+  const holder = isNested ? undefined : tree.featureOf(task)
+  const held = holder === undefined ? [] : [`${name} ${holder}`]
+  if (!isFeature(task)) return held
+  const total = task.after.length
+  const finished = total - unfinishedAfter(task.after, tree.context).length
+  return [name, ...(total === 0 ? [] : [`${finished} of ${total} finished`]), ...held]
+}
+
 /** A task's class and score as words; score null: a finished task, which holds no place in the order. */
 export type RankWords = { readonly workClass: string; readonly score: string | null }
 
@@ -200,14 +215,14 @@ export function rankWords(task: TaskRow, tree: PlanTree): RankWords | null {
 /**
  * The meta line's parts, in order: `<owner>'s` when `viewer` (the area whose list it is) does not own it, the work
  * class and `score …` (rankWords), the priority, `pinned` on a pinned task, which is why it tops its list, the type
- * past a plain task (typeWords), `due …` (`verify by …` while verifying; `(from T7)` on a date
+ * past a plain task (typeWords), what a feature or a part of one says (featureWords, `isNested` as it takes it), `due …` (`verify by …` while verifying; `(from T7)` on a date
  * taken from T7), `<status> since …` with why a waiting task waits or what proves a verifying one, `after T5` while a
  * task not yet started has one unfinished, `needed by T7 (beta)` while a task of another owner needs it
  * (neededByWords), then the flags: `late 1d`, `new` (to its owner), `not picked up 2d`, and `asked by <who>` on a task
  * not yet started that someone else asked for. `tree` (plan-tree.ts treeOf) holds the clock and marks the ready reasons. `viewer`
  * null (the all view) names no owner.
  */
-export function metaParts(task: TaskRow, tree: PlanTree, viewer: string | null): Span[] {
+export function metaParts(task: TaskRow, tree: PlanTree, viewer: string | null, isNested = false): Span[] {
   const context = tree.context
   const now = context.now
   const others = viewer !== null && task.owner !== viewer
@@ -222,6 +237,7 @@ export function metaParts(task: TaskRow, tree: PlanTree, viewer: string | null):
   if (task.pin !== null) parts.push({ text: 'pinned' })
   const type = typeWords(task)
   if (type !== null) parts.push({ text: type })
+  parts.push(...featureWords(task, tree, isNested).map(text => ({ text })))
   const due = dueLabel(task, tree)
   if (due !== null) parts.push({ text: due })
   if (SAYS_SINCE.has(task.status)) {
@@ -230,8 +246,9 @@ export function metaParts(task: TaskRow, tree: PlanTree, viewer: string | null):
     const color: Tone | undefined = task.status === 'waiting' ? 'error' : undefined
     parts.push({ text: `${STATUS_WORDS[task.status]} since ${whenWords(task.statusAt, context)}${why === null ? '' : `: ${why}`}`, color })
   }
-  // A plan dependency holds a task only until it starts, and only while one of its tasks is unfinished.
-  const first = task.status === 'open' ? unfinishedAfter(task.after, context) : []
+  // A plan dependency holds a task only until it starts, and only while one of its tasks is unfinished; a feature's are
+  // its parts, which featureWords counts.
+  const first = task.status === 'open' && !isFeature(task) ? unfinishedAfter(task.after, context) : []
   if (first.length > 0) parts.push({ text: `after ${first.join(', ')}` })
   const neededBy = neededByWords(task, tree)
   if (neededBy !== null) parts.push({ text: neededBy })

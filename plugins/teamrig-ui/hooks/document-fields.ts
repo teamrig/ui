@@ -183,6 +183,12 @@ export class Fields {
     })
   }
 
+  /** The records in an optional list, for a field an older teamrig does not serve; null when it is null or left out. */
+  partsOrNull(name: string): Fields[] | null {
+    const value = this.record[name]
+    return value === undefined || value === null ? null : this.parts(name)
+  }
+
   private inside(path: string, record: JsonRecord): Fields {
     return new Fields(record, `${this.prefix}${path}.`, this.noted)
   }

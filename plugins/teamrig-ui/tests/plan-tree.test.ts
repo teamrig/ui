@@ -2,6 +2,7 @@
 // holds no row for, or every task while no plan is held, draws unranked with nothing read in the plan's place (T4759).
 import { describe, expect, test } from 'claude-code/testing'
 import { dueTime, readRegister, TimeZone } from '../hooks/core/read/index'
+import { DEFAULT_LEVEL_NAMES } from '../hooks/core/register/level-names'
 import { rowOf } from '../hooks/log'
 import { planOf, type PlanRead } from '../hooks/plan-document'
 import { PlanTree, treeOf, type PlanSource } from '../hooks/plan-tree'
@@ -43,7 +44,7 @@ function planRead(rows: readonly JsonRecord[], over: JsonRecord = {}): PlanRead 
 }
 
 function sourceOf(plan: PlanRead | null, leads: TeamLeads | null = null): PlanSource {
-  return { tasks: TASKS, plan, now: NOW, notPickedUpAfterHours: 4, timeZone: TimeZone.UTC.name, leads }
+  return { tasks: TASKS, plan, now: NOW, notPickedUpAfterHours: 4, timeZone: TimeZone.UTC.name, levelNames: DEFAULT_LEVEL_NAMES, leads }
 }
 
 /**

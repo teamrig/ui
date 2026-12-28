@@ -102,6 +102,10 @@ export type TaskRow = {
   decided: DecisionRow | null
   /** The tasks to finish before this one starts (`after T5`, its plan dependency); empty when none. */
   after: readonly string[]
+  /** `feature` on a task that is the whole its parts make, its parts the tasks in `after`; null on a plain task, and from a teamrig older than interface 1.26. */
+  level: 'feature' | null
+  /** Its numbered steps still open (`teamrig subtask`), in their order; none from a teamrig older than interface 1.25. */
+  openSubtasks: readonly { readonly n: number; readonly title: string }[]
 }
 
 /**
@@ -294,6 +298,8 @@ export type Snapshot = {
    * page's Owner asked group reads (core register/done-groups.ts).
    */
   ownerSource: string
+  /** What the person calls each level of work, as teamrig settles `levels.names`: labels alone; teamrig's own words from one older than interface 1.26. */
+  levelNames: LevelNames
   /** How the team ranks its tasks: the team config's `focus`, as teamrig serves it in the config document. */
   focus: RankFocus
   /**
@@ -353,8 +359,13 @@ export type RankFocus = {
   readonly expedite: { readonly critical: boolean; readonly ownerP1: boolean }
 }
 
-/** What the team config sets that the snapshot carries: the NOT PICKED UP hours, the team's zone, the owner's marker and how it ranks. */
-export type DrawnSettings = Pick<Snapshot, 'notPickedUpAfterHours' | 'timeZone' | 'ownerSource' | 'focus'>
+/** One level's label, for one item and for several. */
+export type LevelName = { readonly singular: string; readonly plural: string }
+/** The label of each level of work, from the widest down. */
+export type LevelNames = Readonly<Record<'goal' | 'feature' | 'task' | 'subtask', LevelName>>
+
+/** What the team config sets that the snapshot carries: the NOT PICKED UP hours, the team's zone, the owner's marker, the level names and how it ranks. */
+export type DrawnSettings = Pick<Snapshot, 'notPickedUpAfterHours' | 'timeZone' | 'ownerSource' | 'levelNames' | 'focus'>
 
 /** What the team config says about the owner's waits: its `register.ownerSource` and `register.requireDecisionCard`, and how they rank. */
 export type OwnerSettings = { readonly ownerSource: string; readonly requireDecisionCard: boolean; readonly focus: RankFocus }

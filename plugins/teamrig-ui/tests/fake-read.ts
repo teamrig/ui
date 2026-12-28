@@ -75,13 +75,14 @@ function servedSource(source: string, team: Team): JsonRecord {
 
 /** A task as the `tasks` document serves it: the fold's row, its texts marked as the team's, its source and ref as data. */
 function servedTask(row: TaskRow, team: Team): JsonRecord {
-  const { item: _servedInRef, isImported: _servedInSource, title, description, source, ref, ...served } = row
+  const { item: _servedInRef, isImported: _servedInSource, title, description, source, ref, openSubtasks, ...served } = row
   return {
     ...served,
     title: { text: title, source: 'team' },
     description: description === null ? null : { text: description, source: 'team' },
     source: servedSource(source, team),
     ref: ref === null ? null : servedRef(ref),
+    subtasks: openSubtasks.map(step => ({ ...step, status: 'open', at: row.createdAt, by: row.owner })),
   }
 }
 

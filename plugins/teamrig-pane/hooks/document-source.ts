@@ -518,8 +518,8 @@ export class DocumentSource implements SnapshotSource {
   private settingsOf(team: string | null): DrawnSettings | null {
     const config = this.config.value
     if (config === null || config.kind !== 'team' || config.team !== team) return null
-    const { notPickedUpAfterHours, timeZone, ownerSource, focus } = config.settings
-    return { notPickedUpAfterHours, timeZone, ownerSource, focus }
+    const { notPickedUpAfterHours, timeZone, ownerSource, levelNames, focus } = config.settings
+    return { notPickedUpAfterHours, timeZone, ownerSource, levelNames, focus }
   }
 
   /** Said when teamrig answers for another team than the one whose files the pane folds: the two would not agree. */

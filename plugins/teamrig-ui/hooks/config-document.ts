@@ -9,7 +9,8 @@
 // `timeZone`, which teamrig already settled (the config's, else the machine's). With no team the document names the
 // machine's teams to join, which the not-set-up view lists. An `unchanged` answer holds no settings, so it is never
 // handed here. Pure.
-import type { TeamSettings } from '../types'
+import type { LevelName, LevelNames, TeamSettings } from '../types'
+import { DEFAULT_LEVEL_NAMES } from './core/register/level-names'
 import { Fields, isList, type BodyRead } from './document-fields'
 import { isRecord, type InterfaceVersion, type ReadDocument } from './read-document'
 
@@ -86,10 +87,11 @@ function rankingSectionOf(values: ReadonlyMap<string, unknown>): RankingSection 
 }
 
 /** The settings the views take, each from its config key, the ranking ones from `section`, in the team's zone. */
-function teamSettings(served: Settings, section: RankingSection, timeZone: string): TeamSettings {
+function teamSettings(served: Settings, section: RankingSection, timeZone: string, levelNames: LevelNames): TeamSettings {
   return {
     notPickedUpAfterHours: served.number('register.check.notPickedUpAfterHours'),
     timeZone,
+    levelNames,
     ownerSource: served.text('register.ownerSource'),
     requireDecisionCard: served.flag('register.requireDecisionCard'),
     focus: {
@@ -115,6 +117,22 @@ function teamSettings(served: Settings, section: RankingSection, timeZone: strin
       expedite: { critical: served.flag(`${section}.expedite.critical`), ownerP1: served.flag(`${section}.expedite.ownerP1`) },
     },
   }
+}
+
+/**
+ * The level names the document serves since interface 1.26; teamrig's own words from an older one, and when a label
+ * cannot be read: a label is no reason to draw no tasks.
+ */
+function levelNamesOf(document: ReadDocument): LevelNames {
+  const head = new Fields(document.fields)
+  const names = head.partOrNull('levelNames')
+  if (names === null) return DEFAULT_LEVEL_NAMES
+  const label = (level: keyof LevelNames): LevelName => {
+    const name = names.part(level)
+    return { singular: name.text('singular'), plural: name.text('plural') }
+  }
+  const read: LevelNames = { goal: label('goal'), feature: label('feature'), task: label('task'), subtask: label('subtask') }
+  return head.bad.length === 0 ? read : DEFAULT_LEVEL_NAMES
 }
 
 function unreadable(why: string): BodyRead<SettingsRead> {
@@ -153,7 +171,7 @@ export function configOf(document: ReadDocument): BodyRead<SettingsRead> {
   if (rows.length === 0) return unreadable('holds no setting: reinstall teamrig')
   const values = servedValues(rows)
   const served = new Settings(values)
-  const settings = teamSettings(served, rankingSectionOf(values), timeZone)
+  const settings = teamSettings(served, rankingSectionOf(values), timeZone, levelNamesOf(document))
   const [unread] = served.bad
   if (unread !== undefined) return unreadable(`cannot be read (${unread}): ${updateFor(document.interface)}`)
   return { kind: 'read', value: { kind: 'team', team, settings }, problems: [] }
