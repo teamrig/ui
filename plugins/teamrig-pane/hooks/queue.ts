@@ -36,7 +36,7 @@ export type QueuePorts = {
   stamp: (path: string) => Promise<Stamp | null>
   read: (path: string) => Promise<string>
   /** The clock, in epoch ms: how long a read took is how long the polls rest after it. */
-  now: () => number
+  now: () => Promise<number>
   publish: (view: QueueView) => Promise<void>
 }
 
@@ -248,7 +248,8 @@ export class LiveQueue {
   async poll(): Promise<void> {
     try {
       if (!(await this.ports.isShown())) return
-      if (this.isReading || this.ports.now() < this.restsUntil) return
+      const now = await this.ports.now()
+      if (this.isReading || now < this.restsUntil) return
       await this.refresh()
     } catch {
       // The next poll asks again.
@@ -276,9 +277,9 @@ export class LiveQueue {
 
   /** One read, after which the polls rest for as long as it took. */
   private async timedRead(): Promise<QueueView> {
-    const startedAt = this.ports.now()
+    const startedAt = await this.ports.now()
     const view = await this.read()
-    const endedAt = this.ports.now()
+    const endedAt = await this.ports.now()
     this.restsUntil = endedAt + (endedAt - startedAt)
     return view
   }
