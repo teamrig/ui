@@ -34,7 +34,7 @@ export const OUTCOME_MARK: Readonly<Record<string, Span>> = {
 /** A finished step whose outcome teamrig names in a word this pane does not know. */
 const OTHER_MARK: Span = { text: '·', dim: true }
 const RUNNING_MARK: Span = { text: '◐', color: 'warning' }
-const ASIDE_MARK: Span = { text: '◑', color: 'claude' }
+const ASIDE_MARK: Span = { text: '◑', color: 'accent' }
 /** A check's mark by its conclusion once completed; running and queued ones by their status. */
 const CHECK_MARK: Readonly<Record<string, Span>> = {
   success: { text: '✓', color: 'success' },
@@ -105,7 +105,7 @@ function runningParts(step: QueueRunning, now: number): Span[] {
   return [
     ...whoParts(step),
     runTimeSpan(step, now),
-    ...(step.holdsShipSlot ? [{ text: 'ship slot', color: 'claude' } satisfies Span] : []),
+    ...(step.holdsShipSlot ? [{ text: 'ship slot', color: 'accent' } satisfies Span] : []),
     ...(step.aside ? [{ text: 'set aside: waiting on GitHub' }] : []),
     ...(step.lane === 'heavy' ? [] : [{ text: `${step.lane} lane` }]),
   ]
