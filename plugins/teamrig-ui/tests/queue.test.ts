@@ -45,7 +45,7 @@ function portsOf(answers: readonly (CliRun | Error)[], options: { shown?: boolea
       reads.push(path)
       return LOG
     },
-    now: () => NOW,
+    now: async () => NOW,
     publish: async view => {
       views.push(view)
     },
@@ -181,7 +181,7 @@ describe('LiveQueue', () => {
     const base = portsOf([PRINT])
     const ports: QueuePorts & Recorded = {
       ...base,
-      now: () => now,
+      now: async () => now,
       run: async (args, timeoutMs) => {
         now += 10_000
         return base.run(args, timeoutMs)
