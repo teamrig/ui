@@ -26,7 +26,7 @@ function session(id: string, over: Partial<SessionRow> = {}): SessionRow {
     rehiredFrom: null,
     retire: null,
     unread: 0,
-    state: null,
+    tab: null,
     ...over,
   }
 }

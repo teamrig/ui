@@ -93,6 +93,11 @@ export class Fields {
     return [...this.noted]
   }
 
+  /** Whether teamrig serves the field at all, null too: for one where null has a meaning an older teamrig's silence has not. */
+  serves(name: string): boolean {
+    return Object.hasOwn(this.record, name)
+  }
+
   text(name: string): string {
     return shownText(this.required(name, isText, ''))
   }

@@ -3,7 +3,8 @@
 // that holds the asking team, the root first, then each team's children by id, depth first; under each its sessions
 // in its config's order, then the ones it retired. As teamrig does, a team beside or below the asking one is served
 // without its own words (a launch in words, a hire's scope and reason, a retirement's reason), and a retired session
-// holds only its names and its retirement. What it does not serve as teamrig does: no session has a state, an ask, a
+// holds only its names and its retirement. What it does not serve as teamrig does: a team that sets no tabs has no state
+// field, as from an older teamrig; no session has an ask, a
 // host or a conversation, and no text is cut. The lead's launch takes Claude Code's lead default under its own entry
 // (HOST_LEAD_DEFAULT), as teamrig serves it on that host.
 import {
@@ -26,7 +27,7 @@ import {
 import type { JsonRecord } from '../hooks/read-document'
 import type { SessionPlace } from '../hooks/sessions-document'
 
-/** One team's files as read: its config, its rename and hire logs, and its sessions' unread inbox lines. */
+/** One team's files as read: its config, its rename and hire logs, and its sessions' unread inbox lines and tabs. */
 export type TeamSessions = {
   readonly team: string
   readonly config: KitConfig
@@ -34,6 +35,8 @@ export type TeamSessions = {
   readonly hires: readonly HiringRecord[]
   /** Each session's unread lines, by id, for those that ever marked their inbox read; null for none. */
   readonly unread: ReadonlyMap<string, number> | null
+  /** The state of each session with a tab open, by id, any other served as null; no state is served when left out. */
+  readonly tabs?: ReadonlyMap<string, string>
 }
 
 type Part = { readonly read: TeamSessions; readonly roster: Roster; readonly retired: readonly RetireRecord[] }
@@ -66,8 +69,8 @@ function servedRetire(retire: RetireRecord, words: boolean): JsonRecord {
   return { at: isoOf(retire.at), by: retire.by, reason: words ? retire.reason : null, heir: retire.heir ?? null }
 }
 
-/** What no session of this document has: a tab's state and ask, a host and a conversation. */
-const NO_TAB = { state: null, ask: null, since: null, host: null, conversation: null } as const
+/** What no session of this document has: an ask, a host and a conversation. */
+const NO_TAB = { ask: null, since: null, host: null, conversation: null } as const
 
 /** The host's lead default `launchOf` puts under the lead's own entry: Claude Code's (teamrig's src/adapters/hosts/claude-code/models.ts). */
 const HOST_LEAD_DEFAULT: LaunchConfig = { model: 'opus', effort: 'xhigh' }
@@ -77,6 +80,7 @@ function servedTeam({ read, roster, retired }: Part, words: boolean): JsonRecord
   const { team, config, hires } = read
   const leads = new LeadTree(config)
   const hired = new Map(activeHires(hires).map(hire => [hire.session, hire]))
+  const stateOf = (id: string): JsonRecord => (read.tabs === undefined ? {} : { state: read.tabs.get(id) ?? null })
   const members = config.sessions.map((id): JsonRecord => {
     const launch = launchOf(config, id, HOST_LEAD_DEFAULT)
     const hire = hired.get(id)
@@ -96,6 +100,7 @@ function servedTeam({ read, roster, retired }: Part, words: boolean): JsonRecord
       rehiredFrom: before === undefined ? null : servedRetire(before, words),
       retire: null,
       unread: read.unread?.get(id) ?? null,
+      ...stateOf(id),
       ...NO_TAB,
     }
   })
@@ -115,6 +120,7 @@ function servedTeam({ read, roster, retired }: Part, words: boolean): JsonRecord
       rehiredFrom: null,
       retire: servedRetire(retire, words),
       unread: null,
+      ...stateOf(retire.session),
       ...NO_TAB,
     }),
   )

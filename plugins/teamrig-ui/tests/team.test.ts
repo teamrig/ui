@@ -76,6 +76,7 @@ describe('teamTree', () => {
       now: [{ id: 'T1', title: 'Add the route' }],
       tasks: { active: 3, verifying: 1, done: 1 },
       unread: 2,
+      tab: null,
       decisions: { due: [{ id: 'T4', title: 'Pick the database' }], later: [] },
     })
     expect(sessionOf(root, 'acme', 'lead')).toMatchObject({
@@ -95,6 +96,11 @@ describe('teamTree', () => {
       tasks: { active: 1, verifying: 0, done: 0 },
       decisions: { due: [], later: [{ id: 'T5', title: 'Name the release', until: 'Mon 11-02' }] },
     })
+  })
+
+  test('a session carries its tab as teamrig serves it, closed for one with none open; a retired session has none (T8350)', () => {
+    const root = treeOf([{ ...ACME, tabs: new Map([['lead', 'busy'], ['web', 'idle'], ['api', 'asking']]) }], 'acme')
+    expect(['lead', 'web', 'api', 'ui', 'qa'].map(id => sessionOf(root, 'acme', id).tab)).toEqual(['busy', 'idle', 'asking', 'closed', null])
   })
 
   test("the launch teamrig starts a session on, as served: its model and effort, and the two in teamrig's words", () => {
@@ -127,6 +133,7 @@ describe('teamTree', () => {
       id: 'qa',
       name: 'acme-tester',
       active: false,
+      tab: null,
       roles: [],
       serviceRoles: [],
       githubWatcher: false,

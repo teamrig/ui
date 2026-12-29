@@ -75,6 +75,8 @@ export type TeamFixture = {
   readonly ownerCards: Readonly<Record<string, SessionOwnerCards>> | null
   /** Its sessions' unread inbox lines by id, those that ever marked their inbox read; none when left out. */
   readonly unread?: ReadonlyMap<string, number>
+  /** The state of its sessions with a tab open, by id, the others closed; left out as from a teamrig that serves no state. */
+  readonly tabs?: ReadonlyMap<string, string>
 }
 
 /**

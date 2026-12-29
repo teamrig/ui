@@ -470,7 +470,7 @@ team's week adds a child team's only on one account and one reset: a child team 
 row. Under it come its lead, each leader over the sessions it leads (the config's
 `leads`), the retired sessions in a group of their own (`▸ retired (1)`), and each child team (whose config names it as
 `team.parent`). A session's row is a `●` and its current name in bold, its id staying on its card, then how
-many sessions it leads, when it leads any, dim (`acme-web (2)`), and its roles, each in a colour of its own so the
+many sessions it leads, when it leads any, dim (`acme-web (2)`), whether its tab runs (`busy`, `idle`, or `asking` in amber when only a person can move it on) or is `closed`, as `teamrig read sessions` serves it (a teamrig that serves no state draws none), and its roles, each in a colour of its own so the
 eye finds a role without reading it: lead, sub-lead (a leader that is not the lead), delivery owner, security reviewer,
 and by its key any other role its team config gives it. After them come the service roles its team config gives it, by their own names (`github`), and `GitHub watcher` on the
 session that hears the team's GitHub news no task owner takes, all in one shared colour. Then come how many of its cards wait on the owner now (`? 2 decisions`) with a `[Meet]` press, and when the next card the

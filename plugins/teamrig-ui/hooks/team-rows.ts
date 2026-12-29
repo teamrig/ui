@@ -3,7 +3,8 @@
 // active and retired sessions, then its week with its child teams' (T1713): a bar of its planned part filled as far as
 // it used it, green up to how far the week is, amber past it (ahead of plan), a │ marking that point when it is behind,
 // and the used and planned percents of the account's week. A session's row is its mark (● on the team, ○ dim once
-// retired), its name alone, its id staying on its card (T1795), how many sessions it leads in brackets (T1244), its
+// retired), its name alone, its id staying on its card (T1795), how many sessions it leads in brackets (T1244), whether its tab
+// runs (busy, idle or asking) or is closed, as teamrig serves it, nothing when it serves none (T8350), its
 // roles each in its role's colour (team-card.ts
 // ROLE_COLORS, T1245), how many of its cards wait on the owner now with a [Meet] press that runs `teamrig meet` on it
 // (T1297, session-acts.ts), which once pressed answers in its place, where the owner pressed (T2206): Asking…, then Asked and when, with
@@ -27,6 +28,7 @@
 import type { SessionAct, SessionAnswer, SessionPress, StatsChoice, TeamFolderFailure, TeamView } from '../types'
 import type { TimeZone } from './core/read/index'
 import { META_LINES, SEPARATOR, single, type Block, type Row, type Span } from './rows'
+import type { SessionTab } from './sessions-document'
 import { marksOf, type Mark } from './search'
 import { excerpt, markedSpans, resultKey, searchViewBlocks, type Noun } from './search-view'
 import { foundRows, teamRows, type RetiredNode, type SessionFacts, type SessionNode, type TeamNode, type TeamRow, type TeamTreeNode, type TeamWeek } from './team'
@@ -96,6 +98,9 @@ export const STATS_TEXT = '[Stats]'
  * units, where ▶ is 610 by 620).
  */
 export const OWN_MARK: Span = { text: '\u{25b6}\u{fe0e}', color: 'success' }
+
+/** How a session's tab draws on its row: asking stands out, as only a person ends it; idle and closed are dim, as nothing moves there. */
+const TAB_STYLES: { readonly [tab in SessionTab]: Omit<Span, 'text'> } = { busy: {}, idle: { dim: true }, asking: { color: 'warning' }, closed: { dim: true } }
 
 /** The Find field's query on the Teams tab and the sessions it names (team-search.ts searchTeam), in the tree's order. */
 export type TeamSearch = { query: string; hits: readonly SessionHit[] }
@@ -196,7 +201,7 @@ function decisionSpans(session: SessionFacts, { answer, zone }: Pick<Drawing, 'a
 
 /**
  * A session's row: its mark, its name (bold on the team, the press that opens or closes its card), how many sessions
- * it leads in brackets, dim, its roles in their colours, its cards on the owner, its [Wake] while it is active and the
+ * it leads in brackets, dim, its tab's state when teamrig serves one, its roles in their colours, its cards on the owner, its [Wake] while it is active and the
  * pane is not its own, its [Stats]; where `marks` says a search's words matched, underlined. Its id, hire and retire
  * are its card's. A name that is the id is searched as the id (teamFieldText), so its marks are the id's.
  */
@@ -206,6 +211,7 @@ function sessionSpans({ key, session }: SessionNode, marks: Marks, drawing: Draw
   const matched = marks(teamFieldText(session, 'name') === null ? 'id' : 'name')
   const spans: Span[] = [isRetired ? { text: '○ ', dim: true } : { text: '● ' }, ...markedSpans(session.name, matched, { ...nameStyle, toggles: cardKey(key) })]
   if (session.leads > 0) spans.push({ text: ` (${session.leads})`, dim: true })
+  if (session.tab !== null) spans.push(SEPARATOR, { text: session.tab, ...TAB_STYLES[session.tab] })
   spans.push(...markedRoles(session, marks('role')), ...decisionSpans(session, drawing))
   if (!isRetired && drawing.own !== key) spans.push({ text: ' ' }, ...actSpans('wake', session, drawing.answer, drawing.zone))
   spans.push(...statsSpans(key, { kind: 'session', team: session.team, session: session.id }))
