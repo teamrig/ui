@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.92.0](https://github.com/teamrig/ui/compare/teamrig-ui-v0.91.0...teamrig-ui-v0.92.0) (2026-12-29)
+
+
+### Features
+
+* **document-source:** take the area's inbox from its published file, with no run (T7917) ([21f05a8](https://github.com/teamrig/ui/commit/21f05a87ee8a554d1e303fcbbb5d82fdd6857f8f))
+* **index-watch:** one look at the publisher's index tells every view what moved (T7801) ([8c7baf8](https://github.com/teamrig/ui/commit/8c7baf81791130d42da07461026d1f0fe655fc92))
+* **meetings:** draw a meeting press at once and take it back on a refusal (T7888) ([4a1e32c](https://github.com/teamrig/ui/commit/4a1e32c224e88fd304b72bc0958a08454c67aaa6))
+* **meetings:** draw the meetings from the published file as soon as it moves (T7917) ([b2ff04c](https://github.com/teamrig/ui/commit/b2ff04cbee50397e61fcbc95812b30a09597352f))
+* **meetings:** list the ended meetings apart, with when each was held (T7917) ([497adaf](https://github.com/teamrig/ui/commit/497adaff6984e749483d2f1946c110527bd2129f))
+* **overview:** the leaders' budget holds on the Overview tab (T5682) ([460525c](https://github.com/teamrig/ui/commit/460525cb76bd425a90bedfeac20eb85cd7a2ce2c))
+* **published:** keep when each published document and inbox was built (T7801) ([2b4d278](https://github.com/teamrig/ui/commit/2b4d278757e4a9963c144a19492574ff57bc01de))
+* **refresher:** an index move reads after a second, not the gap a run keeps (T7917) ([b3f9f3b](https://github.com/teamrig/ui/commit/b3f9f3b9f0e045d7c7dd680712c1a879c7f8f8a2))
+* **register:** a move of the published index is drawn by the look, dock and terminal UI alike (T7917) ([3eaf704](https://github.com/teamrig/ui/commit/3eaf70441eb673eaf0ede93a07a61f0ed49de35c))
+* **replies:** draw the replies from the published file as soon as it moves (T7917) ([cd470de](https://github.com/teamrig/ui/commit/cd470de576167aef8513c7510cb631d79f665594))
+
+
+### Bug Fixes
+
+* **cli:** a refused press shows the reason teamrig gave (T8122) ([5a6aa31](https://github.com/teamrig/ui/commit/5a6aa31dc4c0bc56ad987fbd022640321326e2de))
+* **document-source:** an inbox taken from its file makes its session the asker (T7917) ([586d1fe](https://github.com/teamrig/ui/commit/586d1fe36be803eaf48bcbc886288b2dd4f2c611))
+* **document-source:** ask who the tab is in the poll that sees its mark move ([47673b2](https://github.com/teamrig/ui/commit/47673b2baa6d03fb841048b5520047c9b5bbdb10))
+* **document-source:** read a published document again when it was built later (T6145) ([6d337ec](https://github.com/teamrig/ui/commit/6d337ec9affeeb9c00c2fc7a5b27edd2e113b890))
+* **log:** title conversations by work older than the snapshot's event window (T4081) ([c561f42](https://github.com/teamrig/ui/commit/c561f42c288f3d95e23ff526ba79ac8934f13b73))
+* **marketplace:** plugins are fetched from teamrig/ui, the repository's new name (T6212) ([5ceb9c4](https://github.com/teamrig/ui/commit/5ceb9c422af5d4bb2250ffacc5652856c7727287))
+* **spawn-feed:** a tab replaces a dead publisher without waiting for its index to go stale (T7917) ([528a650](https://github.com/teamrig/ui/commit/528a650b2ad36339df73377b31f352cb40d1bdfa))
+* **ui:** the pane's status check takes a need served with null (T6183) ([fed4ae6](https://github.com/teamrig/ui/commit/fed4ae6c17238743d1503ae276eae7c87d356e27))
+* **ui:** the Teams tab says whether each session's tab runs or is closed (T8350) ([aea823b](https://github.com/teamrig/ui/commit/aea823bfe1a4f2a71ff8f21b15c2287227ccd110))
+
 ## [0.91.0](https://github.com/teamrig/ui/compare/teamrig-ui-v0.90.0...teamrig-ui-v0.91.0) (2026-12-25)
 
 
