@@ -89,6 +89,25 @@ describe('teamBlocks', () => {
     expect(blocks.some(block => block.key.startsWith('session:tools/') && block.rows.some(row => row.spans.some(span => span.sessionAct?.act === 'meet')))).toBe(false)
   })
 
+  test("a session's row says whether its tab runs (busy, idle, asking) or is closed, before its roles; a retired one and a teamrig that serves no state say nothing (T8350)", () => {
+    const tabs = new Map([['lead', 'busy'], ['web', 'idle'], ['api', 'asking'], ['ui', 'napping']])
+    const blocks = teamBlocks({ kind: 'tree', root: treeOf([{ ...ACME, tabs }], 'acme'), failures: [] }, ['retired:acme'], UTC)
+    expect(words(blocks).slice(1)).toEqual([
+      ['session:acme/lead', ['  ▾ ● acme-lead (2) · busy · lead [Wake] [Stats]']],
+      ['session:acme/web', ['    ▾ ● acme-web (2) · idle · sub-lead · later Mon 11-02 [Wake] [Stats]']],
+      ['session:acme/api', ['        ● acme-backend · asking · ? 1 decision [Meet] [Wake] [Stats]']],
+      ['session:acme/ui', ['        ● acme-ui [Wake] [Stats]']],
+      ['session:acme/ops', ['      ● acme-ops · closed · security reviewer [Wake] [Stats]']],
+      ['retired:acme', ['  ▾ retired (1)']],
+      ['session:acme/qa', ['      ○ acme-tester [Stats]']],
+    ])
+    const styleOf = (key: string, text: string) => blockOf(blocks, key).rows[0]?.spans.find(span => span.text === text)
+    expect(styleOf('session:acme/lead', 'busy')).toEqual({ text: 'busy' })
+    expect(styleOf('session:acme/web', 'idle')).toEqual({ text: 'idle', dim: true })
+    expect(styleOf('session:acme/api', 'asking')).toEqual({ text: 'asking', color: 'warning' })
+    expect(styleOf('session:acme/ops', 'closed')).toEqual({ text: 'closed', dim: true })
+  })
+
   test('docked, a row with a [Meet] draws its name as the press that opens its card and the [Meet], [Wake] and [Stats] as presses of their own', () => {
     const [drawn] = dockLayout([blockOf(teamBlocks(TREE, [], UTC), 'session:acme/api')], 80)
     const pieces = drawn?.parts?.flatMap(part => (part.kind === 'line' ? part.pieces : [])) ?? []

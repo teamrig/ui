@@ -138,7 +138,7 @@ describe('sessionsOf', () => {
             rehiredFrom: { at: RETIRED_MS, by: 'lead', reason: 'the burst is over', heir: 'api' },
             retire: null,
             unread: 3,
-            state: 'busy',
+            tab: 'busy',
           },
         ],
         failures: [{ team: 'shop-ops', reason: 'config.json cannot be read' }],
@@ -177,7 +177,7 @@ describe('sessionsOf', () => {
       rehiredFrom: null,
       retire: null,
       unread: null,
-      state: null,
+      tab: 'closed',
     })
     expect(rows?.[1]?.launch).toEqual({ model: null, effort: null, text: null })
     expect(rows?.[1]?.hire).toEqual({ at: HIRED_MS, by: 'lead', scope: null, reason: null, reviewBy: '2026-03-16', approvedBy: null, burst: null })
@@ -203,7 +203,7 @@ describe('sessionsOf', () => {
         rehiredFrom: null,
         retire: { at: RETIRED_MS, by: 'lead', reason: 'the burst is over', heir: 'api' },
         unread: null,
-        state: null,
+        tab: null,
       },
     ])
   })
@@ -228,10 +228,25 @@ describe('sessionsOf', () => {
 
   test('keeps a role the pane has no words for by its key, and passes over a state it does not know, keeping the session (T6941)', () => {
     const document = documentOf({ sessions: [session({ roles: ['treasurer', 'lead', 'constructor'], state: 'napping' }), session({ id: 'web', state: 'asking' }), session({ id: 'db', state: 'idle' })] })
-    expect(rowsOf(document)?.map(row => [row.id, row.roles, row.state])).toEqual([
+    expect(rowsOf(document)?.map(row => [row.id, row.roles, row.tab])).toEqual([
       ['api', ['treasurer', 'lead', 'constructor'], null],
       ['web', ['securityReviewer'], 'asking'],
       ['db', ['securityReviewer'], 'idle'],
+    ])
+    expect(problemsOf(document)).toEqual([])
+  })
+
+  test('reads each served state as the tab it means, a null one as closed; nothing for a retired session or from a teamrig that serves none (T8350)', () => {
+    const { state: _, ...older } = session({ id: 'older' })
+    const served = [...['busy', 'idle', 'asking', null].map((state, at) => session({ id: `s${at}`, state })), retired(), older]
+    const document = documentOf({ sessions: served })
+    expect(rowsOf(document)?.map(row => [row.id, row.tab])).toEqual([
+      ['s0', 'busy'],
+      ['s1', 'idle'],
+      ['s2', 'asking'],
+      ['s3', 'closed'],
+      ['old', null],
+      ['older', null],
     ])
     expect(problemsOf(document)).toEqual([])
   })

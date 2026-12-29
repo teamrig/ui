@@ -7,7 +7,7 @@
 // teamRows into the rows a drawing shows.
 import type { SessionOwnerCards, TaskRow, TaskStatus } from '../types'
 import type { Roster, TeamWeekSummary } from './core/read/index'
-import type { SessionHire, SessionLaunch, SessionRetire, SessionRow, SessionsRead, TeamRow as ServedTeam } from './sessions-document'
+import type { SessionHire, SessionLaunch, SessionRetire, SessionRow, SessionsRead, SessionTab, TeamRow as ServedTeam } from './sessions-document'
 import { ACTIVE_STATUSES } from './task-words'
 
 /** A role a team config gives a session (`roles`), as teamrig's Roster names it. */
@@ -99,6 +99,8 @@ export type SessionFacts = {
   readonly rehiredFrom: SessionRetire | null
   /** Its retire, for a retired session; null for an active one. */
   readonly retire: SessionRetire | null
+  /** Its tab, running or closed, as teamrig serves it; null for a retired session, and when teamrig says nothing the pane knows. */
+  readonly tab: SessionTab | null
   /** Its tasks in progress, in the register's order; none for a retired session, null when the pane does not read its team's register. */
   readonly now: readonly CurrentTask[] | null
   /** Its tasks counted, zeros for one that owns none; null for a retired session and when the pane does not read its team's register. */
@@ -174,8 +176,8 @@ export type TreeInput = {
 
 /** A session's facts: the served row, and from its team's register its tasks and cards (null with no register read). */
 function factsOf(row: SessionRow, register: TeamRegister | null): SessionFacts {
-  const { team, id, name, active, roles, serviceRoles, githubWatcher, leads, ledBy, launch, hire, rehiredFrom, retire, unread } = row
-  const served = { team, id, name, active, roles, serviceRoles, githubWatcher, leads, ledBy, launch, hire, rehiredFrom, retire, unread }
+  const { team, id, name, active, roles, serviceRoles, githubWatcher, leads, ledBy, launch, hire, rehiredFrom, retire, unread, tab } = row
+  const served = { team, id, name, active, roles, serviceRoles, githubWatcher, leads, ledBy, launch, hire, rehiredFrom, retire, unread, tab }
   if (!active) return { ...served, now: [], tasks: null, decisions: NO_CARDS }
   return {
     ...served,

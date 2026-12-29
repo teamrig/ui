@@ -4,7 +4,8 @@
 // config's order, its retired ones after them. A moment is read as milliseconds; a hire's review day stays the
 // `YYYY-MM-DD` text it is served as, a day on no clock. A role a later minor adds is kept by its key, which the Teams
 // tab draws as it is (team-card.ts); a state it adds is one the pane has no drawing for, so it reads as null rather
-// than the session left out: who is on the team still holds. A team, a session or a failed folder with a field the pane cannot read is left out, and the
+// than the session left out: who is on the team still holds. A state served as null is a session with no tab open, so
+// it reads as closed, apart from one no teamrig serves (T8350). A team, a session or a failed folder with a field the pane cannot read is left out, and the
 // left-out ones are told in one line each kind rather than drawn wrong. What a session asks, since when, its host and
 // its conversation are served too and not read until a view draws them. An `unchanged` answer holds no lists, so it
 // is never handed here. Pure.
@@ -13,6 +14,9 @@ import { isRecord, type ReadDocument } from './read-document'
 
 /** What a session is doing, as far as its tab tells: at work, free, or stopped on something only a person answers. */
 export type SessionState = 'busy' | 'idle' | 'asking'
+
+/** A session's tab: what it is doing while it runs, else closed. */
+export type SessionTab = SessionState | 'closed'
 
 /** A session by its team and id. */
 export type SessionPlace = { readonly team: string; readonly session: string }
@@ -86,8 +90,11 @@ export type SessionRow = {
   readonly retire: SessionRetire | null
   /** How many inbox lines it has not read; null when it never read its inbox. */
   readonly unread: number | null
-  /** Null with no tab open, a tab file teamrig cannot read, or a state the pane does not know. */
-  readonly state: SessionState | null
+  /**
+   * Its tab: closed when teamrig serves a null state, which is no tab open or, rarely, a tab file it cannot read. Null
+   * when nothing can be said: a retired session, an older teamrig that serves no state, or one the pane does not know.
+   */
+  readonly tab: SessionTab | null
 }
 
 /** A team folder teamrig could not serve the sessions of, and why. */
@@ -162,8 +169,16 @@ function optionalOf<Part>(part: Fields | null, read: (part: Fields) => Part): Pa
   return part === null ? null : read(part)
 }
 
-function sessionOf(entry: Fields): Named<SessionRow> {
+/** The tab of an entry, `active` on its team or retired from it, from its served state. */
+function tabOf(entry: Fields, active: boolean): SessionTab | null {
   const state = entry.textOrNull('state')
+  if (!active || !entry.serves('state')) return null
+  if (state === null) return 'closed'
+  return isOneOf(STATES, state) ? state : null
+}
+
+function sessionOf(entry: Fields): Named<SessionRow> {
+  const active = entry.flag('active')
   const row = {
     team: entry.text('team'),
     id: entry.text('id'),
@@ -175,13 +190,13 @@ function sessionOf(entry: Fields): Named<SessionRow> {
     leader: entry.textOrNull('leader'),
     ledBy: entry.texts('ledBy'),
     leads: entry.number('leads'),
-    active: entry.flag('active'),
+    active,
     launch: optionalOf(entry.partOrNull('launch'), launchOf),
     hire: optionalOf(entry.partOrNull('hire'), hireOf),
     rehiredFrom: optionalOf(entry.partOrNull('rehiredFrom'), retireOf),
     retire: optionalOf(entry.partOrNull('retire'), retireOf),
     unread: entry.numberOrNull('unread'),
-    state: state !== null && isOneOf(STATES, state) ? state : null,
+    tab: tabOf(entry, active),
   }
   return { row, name: `${row.team}/${row.id}`, nameFields: ['team', 'id'] }
 }

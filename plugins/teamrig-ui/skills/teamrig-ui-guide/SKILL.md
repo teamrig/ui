@@ -664,7 +664,7 @@ percents are its used and planned parts of the account's week. A team planned no
 until it uses some, then an amber one; one with no week file for the running week draws no week. A team's week adds a
 child team's only on one account and one reset: a child team on another keeps its week on its own row. Under it are its lead, each leader over the sessions it leads (the config's
 `leads`), the retired sessions in a group of their own, and its child teams (`team.parent`). A session's row gives its
-current name (bold), how many sessions it leads (`(2)`, dim), its roles, each in a colour of
+current name (bold), how many sessions it leads (`(2)`, dim), whether its tab runs (`busy`, `idle`, or `asking` in amber when only a person can move it on) or is `closed`, as `teamrig read sessions` serves it (a teamrig that serves no state draws none), its roles, each in a colour of
 its own (lead, `sub-lead` for a leader that is not the lead, delivery owner, security reviewer), then its service roles
 by their own names (`github`) and `GitHub watcher` for the session that hears the team's GitHub news, in one shared
 colour, as is any other config role, named by its key; then how many of its
