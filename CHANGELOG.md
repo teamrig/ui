@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.1](https://github.com/teamrig/ui/compare/teamrig-ui-v0.92.0...teamrig-ui-v0.92.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ui:** the terminal UI looks its programs up on PATH only under Windows (T8023) ([5ee9bab](https://github.com/teamrig/ui/commit/5ee9bab04ab912ae1ed847e0a9f7e181f844a40b))
+
 ## [0.92.0](https://github.com/teamrig/ui/compare/teamrig-ui-v0.91.0...teamrig-ui-v0.92.0) (2026-12-29)
 
 
