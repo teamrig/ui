@@ -481,10 +481,10 @@ export type RequirementProblem =
  * What the pane's body shows, picked with the switch over it: the owner's decisions and the leaders' calls
  * (hooks/overview-source.ts), the register's tasks, the session's git changes (hooks/changes.ts), the team sessions'
  * prompts and replies (hooks/turn-log.ts), the session's inbox lines (hooks/inbox.ts), the team tree (hooks/team.ts),
- * the team's meetings (hooks/meetings.ts), the registers' numbers (hooks/stats-source.ts), or the replies owed on the
- * team's trackers (hooks/replies-source.ts).
+ * the team's meetings (hooks/meetings.ts), the registers' numbers (hooks/stats-source.ts), the replies owed on the
+ * team's trackers (hooks/replies-source.ts), or the host's queue of builds, tests and merges (hooks/queue.ts).
  */
-export type PaneView = 'overview' | 'tasks' | 'changes' | 'log' | 'inbox' | 'team' | 'meetings' | 'stats' | 'replies'
+export type PaneView = 'overview' | 'tasks' | 'changes' | 'log' | 'inbox' | 'team' | 'meetings' | 'stats' | 'replies' | 'queue'
 
 /**
  * A team folder a tab could not show the read of: its team id, why, and whether the tab draws the team as it last read
@@ -847,6 +847,103 @@ export type OverviewView =
   | { readonly kind: 'no-team' }
   | { readonly kind: 'failed'; readonly reason: string }
 
+/** A GitHub check on a merge's pull request, as the merge step last read it (`teamrig queue --json`, Merge.checks). */
+export type QueueCheck = {
+  readonly name: string
+  /** `queued`, `in_progress` or `completed`; another word is shown as it is. */
+  readonly status: string
+  /** `success`, `failure`, `cancelled`, … once completed; null before. */
+  readonly conclusion: string | null
+  readonly startedAt: number | null
+  readonly completedAt: number | null
+  readonly url: string | null
+}
+
+/** A merge or ship step's pull request and its checks, as the step last wrote them (TEAMRIG_STEP_STATUS). */
+export type QueueMerge = {
+  readonly pr: number | null
+  readonly url: string | null
+  readonly repo: string
+  readonly head: string | null
+  /** When the step last read the checks; null before its first read. */
+  readonly checkedAt: number | null
+  /** The step's own reading: `waiting`, `passed`, `failed` or `rerun`; null when it gave none. */
+  readonly verdict: string | null
+  readonly checks: readonly QueueCheck[]
+}
+
+/** What every step in `teamrig queue --json` has, wherever it stands (docs/queue-json.md in teamrig, version 1). */
+export type QueueStepBase = {
+  /** The ledger and ticket id. */
+  readonly id: string
+  /** The detached run's id (`20261116-163931-63208`), which the inbox lines and log names carry; null for one run in place. */
+  readonly run: string | null
+  readonly session: string
+  readonly team: string | null
+  readonly task: string | null
+  readonly priority: number | null
+  /** `build`, `test`, `lint`, `merge`, `ship`, `data` or `other`; another word is shown as it is. */
+  readonly kind: string
+  /** The words it was queued with (`--what`). */
+  readonly what: string
+  /** Its log file, whose last lines its card shows; null when it has none. */
+  readonly log: string | null
+  readonly merge: QueueMerge | null
+}
+
+/** A step that holds the host now (or, set aside, only the ship slot while a merge waits on GitHub). */
+export type QueueRunning = QueueStepBase & {
+  readonly startedAt: number
+  readonly holdsShipSlot: boolean
+  /** `heavy` or `small` (a `--small` step runs in a lane of its own). */
+  readonly lane: string
+  /** A merge waiting on GitHub with its host share set aside. */
+  readonly aside: boolean
+  /** When its time limit runs out; null with none. */
+  readonly limitAt: number | null
+  /** A rough run time from past steps of its kind; null with too few of them. */
+  readonly estimateMs: number | null
+}
+
+/** Why a step waits: the lock's wait kind (`line`, `memory`, `ship-slot`, …) and the line `teamrig pipeline` prints. */
+export type QueueWait = { readonly reason: string; readonly text: string; readonly since: number }
+
+/** A step in the line, `position` 1 runs next. */
+export type QueueWaiting = QueueStepBase & { readonly position: number; readonly arrivedAt: number; readonly waitingOn: QueueWait | null }
+
+/** A step that ended: `passed`, `failed`, `merged`, `withdrawn`, `refused`, `timed-out` or `killed`, another word shown as it is. */
+export type QueueFinished = QueueStepBase & {
+  /** Null for one that never ran (withdrawn, refused). */
+  readonly startedAt: number | null
+  readonly endedAt: number
+  readonly outcome: string
+  readonly exitCode: number | null
+  /** Its one reason line: the refusal, the failed check, the log's last DONE or FAILED line. */
+  readonly reason: string | null
+}
+
+/** The last lines of the log of the step whose card is open, read while it is open; or why they could not be read. */
+export type QueueTail = { readonly id: string; readonly lines: readonly string[]; readonly problem: string | null }
+
+/**
+ * The Queue view's read of `teamrig queue --json` (hooks/queue.ts): when it was printed, the steps running, the line in
+ * order, the last ones that ended (newest first), how many steps the pane could not read (a newer teamrig's), and the
+ * open card's log tail; or that it is not read yet, or why it could not be (no teamrig CLI, a refusal, a version the
+ * pane does not know).
+ */
+export type QueueView =
+  | {
+      readonly kind: 'queue'
+      readonly at: number
+      readonly running: readonly QueueRunning[]
+      readonly waiting: readonly QueueWaiting[]
+      readonly finished: readonly QueueFinished[]
+      readonly unreadable: number
+      readonly tail: QueueTail | null
+    }
+  | { readonly kind: 'reading' }
+  | { readonly kind: 'failed'; readonly reason: string }
+
 /** A meeting's status as teamrig keeps it (its meeting schedule's statuses). */
 export type MeetingStatus = 'scheduled' | 'started' | 'done' | 'dropped'
 
@@ -1191,15 +1288,20 @@ export type PaneState = {
   overviewWindow: OverviewWindow
   /** The Overview tab's folds the person opened against their default (hooks/overview-rows.ts): its approvals row, by key. */
   overviewToggled: readonly string[]
+  /** The host's queue the Queue view shows (hooks/queue.ts), as last read. */
+  queue: QueueView
+  /** The Queue view's steps whose cards are open, and its line's `n more` (hooks/queue-rows.ts), by key; the log of the card opened last is read. */
+  queueOpen: readonly string[]
 }
 
 /**
  * The keys the dock keeps under shape tags (hooks/register.tsx SNAPSHOT_SHAPE, CARDS_SHAPE, CHANGES_SHAPE, KNOWN_SHAPE,
  * NAV_SHAPE, FILES_SHAPE, DIFFS_SHAPE, COPIES_SHAPE, LOG_SHAPE, RING_SHAPE, SETUP_SHAPE, SCROLL_SHAPE, TEAM_SHAPE,
- * MEETINGS_SHAPE, STATS_SHAPE, REPLIES_SHAPE, OVERVIEW_SHAPE), so a reload never draws a value an older pane wrote: the
+ * MEETINGS_SHAPE, STATS_SHAPE, REPLIES_SHAPE, OVERVIEW_SHAPE, QUEUE_SHAPE), so a reload never draws a value an older pane wrote: the
  * snapshot, the open cards, the changes, the known repos, the places, the pages' details and the file pages' reads, the
  * open diffs, the outside files' copies, the Log view's list and page, the focus ring's landings, the setup, the body's
- * window, the team tree, the meetings, the Stats tab's numbers, the replies owed and the decisions.
+ * window, the team tree, the meetings, the Stats tab's numbers, the replies owed, the decisions and
+ * the host's queue.
  */
 export type ShapedPaneKey =
   | 'snapshot'
@@ -1222,6 +1324,7 @@ export type ShapedPaneKey =
   | 'stats'
   | 'replies'
   | 'overview'
+  | 'queue'
 
 declare module 'claude-code' {
   interface PluginState {

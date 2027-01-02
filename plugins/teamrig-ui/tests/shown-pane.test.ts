@@ -483,7 +483,7 @@ const CHAIN = [
   createLine('T58', { owner: 'etl', by: 'lead', at: NOW - 72 * HOUR, title: 'Read the source' }),
 ]
 /** The switch's buttons, in the order drawn. */
-const SWITCH_KEYS = ['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies']
+const SWITCH_KEYS = ['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'queue']
 /** The stops of the switch, the Find field and the mode buttons, `cards` being the close cards button's when one is open. */
 const headKeys = (...cards: string[]) => [
   ...SWITCH_KEYS,
@@ -496,7 +496,7 @@ const PAGE_TOP = [
   '[web] po',
   '[ Overview ] [ Tasks ] [ Changes ]',
   '[ Conversations ] [ Inbox (2) ] [ Teams ]',
-  '[ Meetings ] [ Stats ] [ Replies ]',
+  '[ Meetings ] [ Stats ] [ Replies ] [ Queue ]',
   's: Find id, title, owner, note…',
   'Keys are elsewhere',
   '[ mine ] [ all ] · [ done › ] · k: keys',
@@ -671,14 +671,14 @@ test("a reference file's line: its page lands on the paragraph that holds it; a 
 test('minimized, the mark after the switch is a group of its own: a dim · before it on a shared row, none where it wraps', async () => {
   const pane = await showPane(webFiles(), { ...WIDE, paneSize: 'minimized' })
   const mark = 'minimized, press a view'
-  const views = ['Overview', 'Tasks', 'Changes', 'Conversations', 'Inbox (2)', 'Teams', 'Meetings', 'Stats', 'Replies']
+  const views = ['Overview', 'Tasks', 'Changes', 'Conversations', 'Inbox (2)', 'Teams', 'Meetings', 'Stats', 'Replies', 'Queue']
   const buttons = (...labels: string[]) => labels.map(label => `[ ${label} ]`).join(' ')
 
   expect((await drawnRows(pane)).at(-1)).toBe(`${buttons(...views)} · ${mark}`)
   const runs = await pane.runs()
   expect(runs.find(run => run.text.trim() === '·')).toMatchObject({ dim: true })
   expect(runs.find(run => run.text === mark)).toMatchObject({ dim: true })
-  // In 48 columns the mark fits beside no wrapped row: `[ Meetings ] [ Stats ] [ Replies ]` takes 34 cells of them.
+  // In 48 columns the mark fits beside no wrapped row: `[ Meetings ] [ Stats ] [ Replies ] [ Queue ]` takes 44 cells of them.
   pane.resize(50)
   expect((await drawnRows(pane)).slice(-4)).toEqual([buttons(...views.slice(0, 3)), buttons(...views.slice(3, 6)), buttons(...views.slice(6)), mark])
   // In 21 columns `· minimized, press a view` fits beside no button: the mark starts a row, with no `·` before it.
@@ -686,7 +686,7 @@ test('minimized, the mark after the switch is a group of its own: a dim · befor
   expect(await drawnBy(pane)).not.toMatch(/·/)
   const narrow = await drawnRows(pane)
   expect(narrow.slice(0, -1).join('\n')).toBe(
-    ['[ Overview ]', '[ Tasks ] [ Changes ]', '[ Conversations ]', '[ Inbox (2) ]', '[ Teams ]', '[ Meetings ]', '[ Stats ] [ Replies ]'].join('\n'),
+    ['[ Overview ]', '[ Tasks ] [ Changes ]', '[ Conversations ]', '[ Inbox (2) ]', '[ Teams ]', '[ Meetings ]', '[ Stats ] [ Replies ]', '[ Queue ]'].join('\n'),
   )
   expect(narrow.at(-1)).toMatch(/^minimized, press a/)
 })
@@ -854,7 +854,7 @@ test('keys (k) opens the Keys page, every key the pane answers in a grid at the 
     pair('d  Changes', 'g  Conversations'),
     pair('u  Inbox', 'e  Teams'),
     pair('j  Meetings', 'r  Stats'),
-    'x  Replies',
+    `${'x  Replies'.padEnd(18)}9  Queue`,
     '',
     pair('s  Find', 'm  mine'),
     pair('a  all', 'h  done'),
@@ -885,7 +885,7 @@ test("the Keys page names every key a button of the pane answers, and each key i
   await look()
   // A card open (close cards), the Done page (back, prev), the week before (next), the list again (forward), then
   // each other view.
-  for (const key of ['next:T52', 'done-page', 'prev', 'back', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies']) {
+  for (const key of ['next:T52', 'done-page', 'prev', 'back', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'queue']) {
     await pane.press(key)
     await look()
   }
@@ -1486,7 +1486,7 @@ test('resized to a narrow dock, it wraps every word of an open card inside the f
 })
 
 test('the switch leads the tasks and Changes views at every width, wrapping rather than clipping a row', async () => {
-  const views = ['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies']
+  const views = ['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'queue']
   const pane = await showPane(webFiles())
   for (const [view, after] of [['tasks', ['mine', 'all']], ['changes', []]] as const) {
     await pane.press(view)
@@ -1494,13 +1494,13 @@ test('the switch leads the tasks and Changes views at every width, wrapping rath
       pane.resize(columns)
       // Then the tasks view's mode buttons, past the Find row between them; the Changes view has no modes.
       const keys = (await pane.keys()).filter(key => key !== 'find-key' && !key.startsWith('find'))
-      expect(keys.slice(0, 9 + after.length)).toEqual([...views, ...after])
+      expect(keys.slice(0, views.length + after.length)).toEqual([...views, ...after])
       if (view === 'changes') expect(keys).toEqual(views)
       // The title line, then the switch: `[ Overview ] [ Tasks ] [ Changes ]` takes 34 cells, one row in a 50-column dock
-      // (48 inside its padding), three buttons on each row under it; at 20 and 12 columns a row a button.
+      // (48 inside its padding), three buttons on the row under it and four on the last; at 20 and 12 columns a row a button.
       const rows = (await pane.lines()).slice(1).filter(line => line.startsWith('[ '))
-      const counts = rows.slice(0, columns === 50 ? 3 : 9).map(row => row.split('[ ').length - 1)
-      expect(counts).toEqual(columns === 50 ? [3, 3, 3] : views.map(() => 1))
+      const counts = rows.slice(0, columns === 50 ? 3 : views.length).map(row => row.split('[ ').length - 1)
+      expect(counts).toEqual(columns === 50 ? [3, 3, 4] : views.map(() => 1))
     }
     pane.resize(50)
   }
@@ -1511,5 +1511,5 @@ test('from the minimized strip, Changes opens the pane in full on the Changes vi
   await pane.press('changes')
   expect(await drawnBy(pane)).toMatch(/No git repo yet/)
   // The switch, then the Find row under it.
-  expect(await pane.keys()).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'find-key', 'find'])
+  expect(await pane.keys()).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'queue', 'find-key', 'find'])
 })

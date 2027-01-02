@@ -17,6 +17,7 @@ import { FakeGit, WORK_REPO, type GitRepos } from './fake-git'
 import { fakeRead, type FakeDisk } from './fake-read'
 import { askedOf, printed, statsAskedOf, task, tasksDocument, type StatsAsked, PRICING_TASK, servedStats } from './served-documents'
 import { HOUR, NOW, S1, bigRegister, createLine, iso, markLine, statusLine } from './fixtures'
+import { PRINTED, PRINTED_BUILD } from './queue-fixtures'
 import { hire, retire } from './team-fixtures'
 
 const HOME = '\\Homes\\tester'
@@ -732,7 +733,7 @@ test('a pane left minimized in a project teamrig is not set up for keeps its swi
   await start(on, { paneSize: 'minimized' }, { roots: {}, statuses: {} }, { USERPROFILE: HOME })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
-  expect(buttonKeys(await pane.drawn())).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies'])
+  expect(buttonKeys(await pane.drawn())).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'queue'])
 
   await pane.press({ key: 'changes' })
   expect(await pane.find({ text: SETUP_HEAD })).toBeDefined()
@@ -822,7 +823,7 @@ test('draws each collapsed task as one Text, an open one as a column with a row 
   await pane.press({ key: 'all' })
   // The frame is the root, the header, the body's row and its window (T860); the switch and the mode buttons are
   // packed in code (pack.ts): each a column Box of one row Box a row: the switch three rows here, its Inbox (2)
-  // wrapping Team under it and Replies under that, the mode buttons one.
+  // wrapping Team under it and Queue under that, the mode buttons one.
   const drawn = await pane.drawn()
   expect(countType(drawn, 'Box')).toBe(12)
   // The list fits its window, so no scroll bar stands beside it.
@@ -898,7 +899,7 @@ test('a drawing that throws shows the error under the mode buttons, and the next
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
 
   expect(await pane.find({ text: /^WARN the pane could not draw: .*state store unavailable/ })).toBeDefined()
-  expect(buttonKeys(await pane.drawn())).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'find-key', 'mine', 'all', 'done-page', 'keys'])
+  expect(buttonKeys(await pane.drawn())).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'queue', 'find-key', 'mine', 'all', 'done-page', 'keys'])
 
   isStateDown = false
   await pane.redraw(PANE_PROPS)
@@ -943,7 +944,7 @@ test('in a dock too narrow to scroll or inline, it draws every line inside the f
   ])
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  const views = ['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies']
+  const views = ['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'queue']
   const first = childrenOf(keyedNode(await pane.drawn(), 'controls'))[0]
   expect(typeOf(first)).toBe('Text')
   expect(screenOf(first)).toEqual(['[web] po'])
@@ -972,7 +973,7 @@ test('in a dock too narrow to scroll or inline, it draws every line inside the f
   expect(childrenOf(keyedNode(inline, 'controls'))[0]).toBe(keyedNode(inline, 'switch'))
   expect(await pane.find({ text: /\[web\]/ })).toBeUndefined()
   expect(childrenOf(keyedNode(inline, 'switch')).map(row => buttonKeys(row))).toEqual([views.slice(0, 3), views.slice(3, 6), views.slice(6)])
-  expect(buttonKeys(inline).filter(key => key !== 'find-key').slice(0, 11)).toEqual([...views, 'mine', 'all'])
+  expect(buttonKeys(inline).filter(key => key !== 'find-key').slice(0, 12)).toEqual([...views, 'mine', 'all'])
   await pane.press({ key: 'changes' })
   await pane.redraw(inlineProps)
   expect(buttonKeys(await pane.drawn()).filter(key => key !== 'find-key')).toEqual(views)
@@ -984,7 +985,7 @@ test('a session starts minimized when the last one was left so: one row, docked 
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
 
   // The mark follows a `·` on the switch's last row where the two fit there, and takes a row of its own where not:
-  // in 48 columns `[ Meetings ] [ Stats ] [ Replies ]` leaves it none, nor does 21; 200 columns hold the whole switch.
+  // in 48 columns `[ Meetings ] [ Stats ] [ Replies ] [ Queue ]` leaves it none, nor does 21; 200 columns hold the whole switch.
   const strips = [
     { props: PANE_PROPS, texts: ['minimized, press a view'] },
     { props: { ...PANE_PROPS, bodyColumns: 23 }, texts: ['minimized, press a view'] },
@@ -996,7 +997,7 @@ test('a session starts minimized when the last one was left so: one row, docked 
     const drawn = await pane.findAll({ type: 'Text' })
     expect(drawn.map(found => found.text)).toEqual(texts)
     for (const found of drawn) expect(found).toMatchObject({ props: { dimColor: true } })
-    expect(buttonKeys(await pane.drawn())).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies'])
+    expect(buttonKeys(await pane.drawn())).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'queue'])
   }
   // The strip counts the unread lines too.
   expect(keyedProps(await pane.drawn(), 'inbox')).toMatchObject({ label: 'Inbox (2)' })
@@ -1079,7 +1080,7 @@ test('the band shows the task whether the pane is minimized or never drawn, and 
   expect(await bannerText(band)).toMatch(/^web-po · up next · ○ T1 {2}Ship the task pane/)
 
   const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: PANE_PROPS })
-  expect(buttonKeys(await pane.drawn())).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies'])
+  expect(buttonKeys(await pane.drawn())).toEqual(['overview', 'tasks', 'changes', 'log', 'inbox', 'team', 'meetings', 'stats', 'replies', 'queue'])
   // The strip is the switch alone: the title comes back with the pane. In 48 columns the mark takes a row of its own.
   expect((await pane.findAll({ type: 'Text' })).map(found => found.text)).toEqual(['minimized, press a view'])
   await pane.press({ key: 'tasks' })
@@ -1865,8 +1866,8 @@ test('the Find field, the Done page and the Keys page as the engine draws them: 
   expect(keyedProps(drawn, 'done-page')).toMatchObject({ variant: 'primary' })
   expect(keyedProps(drawn, 'prev')).toMatchObject({ label: '‹ prev', hotkey: 'p' })
   expect(await pane.find({ type: 'Text', text: /^next ›$/ })).toMatchObject({ props: { dimColor: true } })
-  // After Overview, Tasks, Changes, Log, Inbox, Teams, Meetings, Stats, Replies and s: Find.
-  expect(indexes).toEqual([10, 10, 10, 10, 10])
+  // After Overview, Tasks, Changes, Log, Inbox, Teams, Meetings, Stats, Replies, Queue and s: Find.
+  expect(indexes).toEqual([11, 11, 11, 11, 11])
   // A dock too short to keep the header still draws the page in the engine's window: its list stays as tight.
   await pane.redraw({ ...PANE_PROPS, scroll: { offset: 0, bodyRows: 12 } })
   expect(screenOf(await pane.drawn()).slice(-5)).toEqual([
@@ -2079,6 +2080,36 @@ test("the switch's Meetings button lists the team's meetings through the teamrig
   expect(cliRuns().slice(5)).toEqual(['teamrig meeting end M3 --session po', LIST])
   expect(await drawsLine(pane, /^Ended M3\.$/)).toBe(true)
   expect(buttonKeys(await pane.drawn()).filter(key => key.startsWith('meeting:M3:') && !key.startsWith('meeting:M3:card'))).toEqual([])
+})
+
+test("the switch's Queue button, key 9, lists the host's queue through the teamrig CLI, with no Find field; a press on a step opens its card with its log's last lines", async ($, on) => {
+  const LOG = '/logs/q-build.log'
+  const teamrig = (): string => JSON.stringify({ ...PRINTED, running: [{ ...PRINTED_BUILD, log: LOG }] })
+  const { disk, runs } = await start(on, {}, { roots: {}, statuses: {}, teamrig }, { USERPROFILE: HOME, CLAUDE_CONFIG_DIR: CLAUDE_DIR, TEAMRIG_SESSION: 'po' })
+  disk.write('/work/.teamrig.json', [JSON.stringify({ team: 'web' })])
+  disk.write(WEB_CONFIG, ['{}'])
+  disk.write(PLUGIN_LIST, [JSON.stringify({ version: 2, plugins: { 'teamrig@teamrig': [{ installPath: TEAMRIG_INSTALL }] } })])
+  disk.write(`${TEAMRIG_INSTALL}/dist/cli/main.js`, [''])
+  disk.write(LOG, ['compiling', 'done 41 files'])
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
+  const queueRuns = () => runs.filter(run => run.startsWith('teamrig queue'))
+
+  // Nothing runs while another view shows.
+  expect(keyedProps(await pane.drawn(), 'queue')).toMatchObject({ label: 'Queue', hotkey: '9', variant: 'secondary' })
+  expect(queueRuns()).toEqual([])
+
+  await pane.press({ key: 'queue' })
+  expect(queueRuns()).toEqual(['teamrig queue --json'])
+  expect(await drawsLine(pane, /^1 running · 2 waiting · read /)).toBe(true)
+  expect(await drawsLine(pane, /^◐ T12 api build$/)).toBe(true)
+  expect(keyedProps(await pane.drawn(), 'find')).toBeNull()
+
+  // The card's log is read with the press, not at the next poll.
+  await pane.press({ key: 'queue:q-build' })
+  expect(queueRuns()).toHaveLength(2)
+  expect(await drawsLine(pane, /^│ Last lines +compiling$/)).toBe(true)
+  expect(await drawsLine(pane, /^│ +done 41 files$/)).toBe(true)
 })
 
 test("the switch's Stats button, key r, draws teamrig's stats document of the pane's team with no Find field; a press on a range reads it over that range", async ($, on) => {

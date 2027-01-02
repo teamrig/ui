@@ -47,7 +47,7 @@ const SNAP: Snapshot = { tasks: TASKS, area: 'po', areaSource: 'pinned', unreadI
 
 const DETAIL_T50: TaskDetail = { ref: 'docs/x.md:3', quotes: [], goals: [] }
 const DETAIL_T51: TaskDetail = { ref: null, quotes: [], goals: [] }
-const NO_READERS: ViewLives = { sizer: null, tracked: null, logging: null, teaming: null, scheduling: null, tallying: null, replying: null, overviewing: null }
+const NO_READERS: ViewLives = { sizer: null, tracked: null, logging: null, teaming: null, scheduling: null, tallying: null, replying: null, overviewing: null, queueing: null }
 const SPAN: Span = { text: 'x' }
 const CONVERSATION: LogRead = { session: 'api', claude: 'c-1' }
 const MEETING: MeetingPress = { kind: 'back', id: 'meet:1' }

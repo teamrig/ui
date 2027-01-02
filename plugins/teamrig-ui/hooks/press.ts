@@ -232,7 +232,7 @@ export async function runPress(press: Press, deps: PressDeps): Promise<void> {
     case 'overview':
       return pickOverview(store, press.press)
     case 'fold':
-      return fold(store, press.key, deps.shown, deps.place)
+      return fold(store, press.key, deps.shown, deps.place, deps.lives)
     case 'log':
       return openConversation(store, press.read, deps.logging)
     case 'diff':

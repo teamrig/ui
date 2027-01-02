@@ -24,6 +24,7 @@ import { AT_LIST, currentPlace } from './nav'
 import type { NoteHold } from './note-hold'
 import { overviewBlocks } from './overview-rows'
 import { pageBlocks } from './page'
+import { queueBlocks } from './queue-rows'
 import { repliesBlocks } from './replies-rows'
 import { EMPTY_SNAPSHOT, LOG_READING, NO_FILES, NOT_SETTING_UP, TEAM_READING } from './pane-state'
 import type { PaneStore } from './pane-store'
@@ -236,6 +237,8 @@ export async function screenOf(store: PaneStore, look: ScreenLook): Promise<Scre
                       ? overviewBlocks(await store.read('overview'), { window: await store.read('overviewWindow'), toggled: await store.read('overviewToggled') }, snap, clockOf(snap))
                     : current === 'replies'
                       ? repliesBlocks(await store.read('replies'), clockOf(snap))
+                      : current === 'queue'
+                      ? queueBlocks(await store.read('queue'), await store.read('queueOpen'), clockOf(snap))
                       : current === 'inbox'
                       ? inboxBlocks(snap, search(inboxFound), look.tieHint)
                       : logShown === null

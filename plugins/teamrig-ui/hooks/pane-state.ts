@@ -14,6 +14,7 @@ import type {
   OwnerAct,
   PageDetails,
   PaneState,
+  QueueView,
   RepliesScope,
   RepliesView,
   RequirementProblem,
@@ -100,6 +101,8 @@ const NO_REPLIES_SCOPE: RepliesScope | null = null
 /** The Overview tab's decisions (overview-source.ts) while their first read runs, and in a project with no team. */
 const OVERVIEW_READING: OverviewView = { kind: 'reading' }
 export const NO_TEAM_OVERVIEW: OverviewView = { kind: 'no-team' }
+/** The Queue view's steps (queue.ts) while their first read runs: the queue is the host's, so no team's register changes it. */
+const QUEUE_READING: QueueView = { kind: 'reading' }
 /** No press on a Teams tab session row answered yet (session-acts.ts). */
 export const NO_ANSWER: SessionAnswer | null = null
 /** No owner's Note or Next stands on a task's card (owner-acts.ts). */
@@ -151,4 +154,6 @@ export const INITIAL_STATE: PaneState = {
   overview: OVERVIEW_READING,
   overviewWindow: DEFAULT_WINDOW,
   overviewToggled: NOTHING_TOGGLED,
+  queue: QUEUE_READING,
+  queueOpen: NOTHING_TOGGLED,
 }

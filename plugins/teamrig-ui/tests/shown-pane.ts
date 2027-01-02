@@ -52,7 +52,7 @@ export const INBOX = `${TEAM}/state/inbox/po.md`
 export const POINTER = '/work/.teamrig.json'
 const WEB_TEAM = { team: { id: 'web' }, sessions: ['lead', 'po', 'security'], roles: { lead: 'lead' } }
 /** The readers no spec here needs yet: those of every view that reads on its own but Changes, Log, Teams and Stats. */
-const NO_READERS: Omit<ViewLives, 'logging' | 'teaming' | 'tallying' | 'tracked' | 'sizer'> = { scheduling: null, replying: null, overviewing: null }
+const NO_READERS: Omit<ViewLives, 'logging' | 'teaming' | 'tallying' | 'tracked' | 'sizer'> = { scheduling: null, replying: null, overviewing: null, queueing: null }
 
 /** The docked pane's columns and rows, and the machine's zone: UTC, so every time prints the same on each host. */
 type ShownOptions = {
