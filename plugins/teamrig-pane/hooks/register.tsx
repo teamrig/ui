@@ -50,6 +50,7 @@ import { PLUGIN, SUCCESSOR } from './identity'
 import { standDown } from './successor'
 import { NO_FEED } from './change-feed'
 import { DocumentSource } from './document-source'
+import { HELD_DAYS } from './done'
 import { PublishedReader } from './published-documents'
 import type { DocumentName } from './read-document'
 import { LiveRegister, pinKey, type LivePorts } from './live'
@@ -719,11 +720,14 @@ export const register: Register = on => {
         const paths = registerPaths(places.dirs)
         const { team } = places
         published = new PublishedReader(files, places.dirs.tasksDir)
+        // No view draws a task finished over HELD_DAYS ago. Asked for every one, a large team's documents pass what the
+        // engine keeps of one run's output, and the cut read is run again in pages (T8462).
         const documents = new DocumentSource(
           new TaskRegisterSource(files, paths, places.settings, team),
           cli,
           { run: (argv, timeoutMs) => run(argv, { cwd: e.cwd, timeoutMs }) },
           published,
+          HELD_DAYS,
         )
         source = documents
         held = documents
