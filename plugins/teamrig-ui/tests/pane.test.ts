@@ -3,6 +3,7 @@ import type { AbovePromptProps, Answer, FsEntry, FsStat, On, SessionVersion, UiF
 import { expect, mock, test, type Mounted, type TestEngine } from 'claude-code/testing'
 import { BANNER_FILL_KEY, BANNER_KEY, BANNER_OPEN_KEY, BANNER_OPEN_LABEL, NOTHING_CURRENT, PREVIOUS_ALL_KEY, PREVIOUS_ALL_LABEL, PREVIOUS_FRAME_KEY, PREVIOUS_HEAD_KEY, PREVIOUS_KEY, PREVIOUS_LABEL, PREVIOUS_OPEN_KEY, PREVIOUS_PRESS_KEY } from '../hooks/banner'
 import { READ_EVERY_MS } from '../hooks/document-source'
+import { HELD_DAYS } from '../hooks/done'
 import { LOOK_MS } from '../hooks/index-watch'
 import { POLL_MS } from '../hooks/live'
 import { DOCUMENTS_FOLDER, INDEX_FILE } from '../hooks/published-documents'
@@ -15,7 +16,7 @@ import { type HireRecord, type RetireRecord } from '../hooks/core/read/index'
 import type { JsonRecord } from '../hooks/read-document'
 import { FakeGit, WORK_REPO, type GitRepos } from './fake-git'
 import { fakeRead, type FakeDisk } from './fake-read'
-import { askedOf, printed, statsAskedOf, task, tasksDocument, type StatsAsked, PRICING_TASK, servedStats } from './served-documents'
+import { askedOf, finishedWithinOf, printed, statsAskedOf, task, tasksDocument, type StatsAsked, PRICING_TASK, servedStats } from './served-documents'
 import { HOUR, NOW, S1, bigRegister, createLine, iso, markLine, statusLine } from './fixtures'
 import { hire, retire } from './team-fixtures'
 
@@ -166,6 +167,8 @@ function fakeStore(on: On, kept: Readonly<Record<string, unknown>>) {
 
 /** The repos the fake git knows (fake-git.ts), and the teamrig beside it. Tests change it as they go. */
 type FakeRepos = GitRepos & {
+  /** The interface the teamrig beside the pane says its `tasks` document serves; fakeRead's own default when not given. */
+  readonly tasksInterface?: string
   /**
    * What the teamrig CLI (`node <main.js> <args>`) prints for its args, `read` apart (the disk answers that one);
    * unset, a run of it fails as a missing script does.
@@ -267,7 +270,7 @@ async function start(
   const read: ReadRun = async (cwd, args) => {
     const documents = askedOf(args).documents
     if (servesStats !== undefined && documents.length === 1 && documents[0] === 'stats') return printed(servesStats(statsAskedOf(args)))
-    return await fakeRead(besideIn(cwd), () => clock.now())(args)
+    return await fakeRead(besideIn(cwd), () => clock.now(), repos.tasksInterface)(args)
   }
   const { runs, readRuns } = fakeGit(on, repos, isInstalled ? read : null)
   on('session.id', async () => ({ value: S1 }))
@@ -696,6 +699,18 @@ test('in a project teamrig is not set up for, the pane shows how to set it up al
   expect(await pane.find({ text: /not tied to a session/ })).toBeUndefined()
   // No file of the team named nowhere is read: its config stays closed.
   expect(disk.reads).toEqual([PLUGIN_LIST])
+})
+
+test('once teamrig says it takes the flag, a tab reads finished tasks only within the days it holds them (T8462)', async ($, on) => {
+  const { clock, disk, readRuns } = await start(on, {}, { roots: {}, statuses: {}, tasksInterface: '1.12' })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const atStart = readRuns.length
+  // A move of the register is read at the next poll.
+  disk.write(EVENTS, [createLine('T1', { owner: 'po', by: 'lead', at: NOW - HOUR, title: 'Ship the task pane' })])
+  await clock.advance(REGISTER_POLL + FILE_GAP_MS)
+  const later = readRuns.slice(atStart).map(run => run.split(' ')).filter(argv => askedOf(argv).documents.includes('tasks'))
+  expect(later.length).toBeGreaterThan(0)
+  expect(later.every(argv => finishedWithinOf(argv) === String(HELD_DAYS))).toBe(true)
 })
 
 test('the teams to join are the ones teamrig serves: read at the start and once each READ_EVERY_MS, never at every look', async ($, on) => {
