@@ -512,7 +512,7 @@ describe('LiveMeetings draws a press at once (T7888)', () => {
 
 /** The publisher's index naming the meetings at `revision`, their file built at `builtAt`. */
 function indexAt(revision: string, builtAt: number): PublishedIndex {
-  return { at: builtAt, pid: 1, revisions: new Map([['meetings', revision]]), builtAt: new Map([['meetings', builtAt]]), inbox: new Map(), inboxBuiltAt: new Map() }
+  return { at: builtAt, minor: 0, pid: 1, revisions: new Map([['meetings', revision]]), builtAt: new Map([['meetings', builtAt]]), inbox: new Map(), inboxBuiltAt: new Map() }
 }
 
 /** Ports over published files the test sets, with how often the meetings' file was read; `answers` answer the runs. */

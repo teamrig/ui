@@ -923,6 +923,8 @@ describe('titledCards', () => {
 /** A publisher's documents as the source reads them: the index looked at, each file by name, an unreadable one by its reason. */
 class FakePublished implements PublishedPort {
   index: PublishedIndex | null = null
+  /** The interface minor of the publishing teamrig, as `publish` puts it in the index. */
+  minor = 0
   readonly files = new Map<string, JsonRecord | string>()
   readonly reads: string[] = []
   /** The inbox files by session; a session with one has a build time in the index. */
@@ -932,7 +934,7 @@ class FakePublished implements PublishedPort {
   publish(documents: readonly JsonRecord[], inbox: Record<string, string | null> = {}, builtAt: Record<string, number> = {}): void {
     for (const document of documents) this.files.set(String(document['document']), document)
     const revisions = new Map(documents.map(document => [String(document['document']), String(document['revision'])]))
-    this.index = { at: NOW, pid: 7, revisions, builtAt: new Map(Object.entries(builtAt)), inbox: new Map(Object.entries(inbox)), inboxBuiltAt: new Map([...this.inboxFiles.keys()].map(session => [session, NOW])) }
+    this.index = { at: NOW, minor: this.minor, pid: 7, revisions, builtAt: new Map(Object.entries(builtAt)), inbox: new Map(Object.entries(inbox)), inboxBuiltAt: new Map([...this.inboxFiles.keys()].map(session => [session, NOW])) }
   }
 
   look(): Promise<PublishedIndex | null> {
@@ -958,12 +960,62 @@ class FakePublished implements PublishedPort {
 /** The team-wide sessions a publisher writes: no `self`. */
 const PUBLISHED_SESSIONS = sessionsDocument('s-pub', { self: null })
 
-function publishedRig(): Rig & { published: FakePublished } {
+function publishedRig(finishedWithinDays: number | null = null): Rig & { published: FakePublished } {
   const teamrig = new FakeTeamrig()
   const files = new FakeFiles(BASE)
   const published = new FakePublished()
-  return { teamrig, files, published, source: new DocumentSource(files, fixedCli(CLI), teamrig.ports, published) }
+  return { teamrig, files, published, source: new DocumentSource(files, fixedCli(CLI), teamrig.ports, published, finishedWithinDays) }
 }
+
+describe('DocumentSource: the finished tasks of the first read (T8462)', () => {
+  test('a live index of interface 1.12 has the first read ask for the finished tasks of the days given', async () => {
+    const { teamrig, published, source } = publishedRig(8)
+    takingFinishedWithin(teamrig)
+    published.minor = 12
+    published.publish([])
+    const snapshot = await drawn(source)
+    expect(runs(teamrig)).toEqual([
+      ['tasks sessions config plan', null],
+      ['inbox steps', 'api'],
+    ])
+    expect(teamrig.narrowed()).toEqual(['8', null])
+    expect(snapshot.problem).toBeNull()
+  })
+
+  test('an index of an older interface, or none, leaves the first read without the days', async () => {
+    const older = publishedRig(8)
+    older.published.minor = 11
+    older.published.publish([])
+    await drawn(older.source)
+    expect(older.teamrig.narrowed()).toEqual([null, null])
+    const alone = publishedRig(8)
+    takingFinishedWithin(alone.teamrig)
+    await drawn(alone.source)
+    expect(alone.teamrig.narrowed()).toEqual([null, null])
+  })
+
+  test('a teamrig older than the publisher is read by the retry, and the next read asks for no days', async () => {
+    const { teamrig, published, source } = publishedRig(8)
+    published.minor = 12
+    published.publish([])
+    const first = await drawn(source)
+    expect(teamrig.narrowed()).toEqual(['8', null, null])
+    expect(first.tasks.map(row => row.id)).toEqual(['T1', 'T2'])
+    expect(first.problem).toBe(`REFUSED ${UNKNOWN_FINISHED_WITHIN}`)
+    const next = await drawn(source, { force: true })
+    expect(teamrig.narrowed()).toEqual([null])
+    expect(next.problem).toBeNull()
+  })
+
+  test('a source given no days asks for none, whatever the index says', async () => {
+    const { teamrig, published, source } = publishedRig()
+    takingFinishedWithin(teamrig)
+    published.minor = 12
+    published.publish([])
+    await drawn(source)
+    expect(teamrig.narrowed()).toEqual([null, null])
+  })
+})
 
 describe('DocumentSource: the published documents (T5655)', () => {
   test('the first poll reads by runs; later a moved document is taken from its file, the area kept from the own read', async () => {

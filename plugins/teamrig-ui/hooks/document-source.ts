@@ -123,9 +123,10 @@ export class DocumentSource implements SnapshotSource {
    */
   private servedMinor = -1
   /**
-   * The interface minor of the last tasks document taken; -1 before one was. `--finished-within` narrows tasks, so
-   * only a tasks document says whether it is taken: a later run of the other documents alone (the inbox, the steps)
-   * says nothing about it, and its minor must not turn the flag off.
+   * The interface minor of the last tasks document taken, before one was the live publisher's (learnTasksMinor); -1
+   * while neither is known. `--finished-within` narrows tasks, so once a tasks document was taken only the next one
+   * says whether the flag is: a later run of the other documents alone (the inbox, the steps) says nothing about it,
+   * and its minor must not turn the flag off.
    */
   private tasksMinor = -1
   /** The file source's last snapshot: a poll of it answers null while nothing it reads moved. */
@@ -168,7 +169,8 @@ export class DocumentSource implements SnapshotSource {
   private publishedProblems: readonly string[] = []
   /**
    * How many days back a run asks `tasks` to serve done and dropped tasks (`--finished-within`); null asks for every
-   * one. Asked only of a teamrig whose last tasks document said it takes the flag (FINISHED_WITHIN_MINOR).
+   * one. Asked only of a teamrig whose last tasks document, or before one its publisher's index, said it takes the
+   * flag (FINISHED_WITHIN_MINOR).
    */
   private readonly finishedWithinDays: number | null
 
@@ -186,7 +188,7 @@ export class DocumentSource implements SnapshotSource {
     return this.servedMinor >= STEPS_MINOR
   }
 
-  /** What a run narrows `tasks` to: the finished tasks of `finishedWithinDays`, once the last tasks document said the flag is taken. */
+  /** What a run narrows `tasks` to: the finished tasks of `finishedWithinDays`, once `tasksMinor` says the flag is taken. */
   private get narrowing(): ReadNarrowing {
     const days = this.finishedWithinDays
     return days !== null && this.tasksMinor >= FINISHED_WITHIN_MINOR ? { finishedWithin: days } : {}
@@ -413,11 +415,13 @@ export class DocumentSource implements SnapshotSource {
    * drop them with the plan. A read that first learns the teamrig serves them, or is answered only by a retry, asks
    * for them in the second run, with the inbox when that is due too.
    *
-   * The first run narrows the finished tasks served once the teamrig said it takes `--finished-within`
-   * (FINISHED_WITHIN_MINOR); the retries drop it with the plan, so a teamrig moved back past that minor is still read.
+   * The first run narrows the finished tasks served once the teamrig, or before its first answer a live publisher's
+   * index, said it takes `--finished-within` (FINISHED_WITHIN_MINOR); the retries drop it with the plan, so a teamrig
+   * moved back past that minor, or older than the publisher, is still read.
    */
   private async read(team: string | null, input: PollInput): Promise<void> {
     this.readAt = input.now
+    await this.learnTasksMinor(input.now)
     this.isPlanMarked = false
     const problems: string[] = []
     const known = this.placeOf(team, input.pinned)
@@ -440,6 +444,15 @@ export class DocumentSource implements SnapshotSource {
       if (second.length > 0) await this.run(second, isInboxDue ? now.area : asked, input, problems, {})
     }
     this.runProblems = [...new Set(problems)]
+  }
+
+  /**
+   * Takes the interface minor of a live publisher's index while no tasks document told one: a tab's first read would
+   * otherwise ask for every finished task, which a long-lived team's register makes too long for one answer (T8462).
+   */
+  private async learnTasksMinor(now: number): Promise<void> {
+    if (this.finishedWithinDays === null || this.tasksMinor >= 0 || this.published === null) return
+    this.tasksMinor = (await this.published.look(now))?.minor ?? -1
   }
 
   /**

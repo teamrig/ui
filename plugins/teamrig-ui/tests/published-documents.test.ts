@@ -29,9 +29,10 @@ function index(at: number, extra: Record<string, unknown> = {}): Record<string, 
 const TASKS = { interface: '1.12', document: 'tasks', revision: 'r-tasks', problems: ['one row'], tasks: [] }
 
 describe('parseIndex', () => {
-  test('reads a live index: its time, document revisions and inbox marks', () => {
+  test('reads a live index: its time, interface minor, document revisions and inbox marks', () => {
     const read = parseIndex(index(NOW - 10_000), NOW)
     expect(read?.at).toBe(NOW - 10_000)
+    expect(read?.minor).toBe(12)
     expect([...(read?.revisions ?? [])]).toEqual([
       ['tasks', 'r-tasks'],
       ['plan', 'r-plan'],

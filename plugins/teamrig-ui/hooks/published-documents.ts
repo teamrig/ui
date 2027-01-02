@@ -29,6 +29,8 @@ export const PUBLISHER_STALE_MS = 75_000
 export type PublishedIndex = {
   /** When it last wrote the index, in ms since the epoch. */
   readonly at: number
+  /** The interface minor of the teamrig that publishes: what its own runs take and serve. */
+  readonly minor: number
   /** The process id of the publisher that wrote it; null for an index that names none. */
   readonly pid: number | null
   /** The revision of each document it publishes, by document name. */
@@ -106,6 +108,7 @@ export function parseIndex(value: unknown, now: number): PublishedIndex | null {
   const { documents, inbox, publisher } = value
   return {
     at,
+    minor: version.minor,
     pid: pidOf(publisher),
     revisions: revisionsOf(documents),
     builtAt: builtAtOf(documents, 'document'),

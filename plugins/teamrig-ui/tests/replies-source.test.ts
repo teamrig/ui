@@ -89,7 +89,7 @@ function fakeReplies(cli: TeamrigCli = CLI, published: PublishedFiles | null = n
 
 /** The publisher's index naming the replies at `revision`, their file built at `builtAt`. */
 function indexAt(revision: string, builtAt: number): PublishedIndex {
-  return { at: builtAt, pid: 1, revisions: new Map([['replies', revision]]), builtAt: new Map([['replies', builtAt]]), inbox: new Map(), inboxBuiltAt: new Map() }
+  return { at: builtAt, minor: 0, pid: 1, revisions: new Map([['replies', revision]]), builtAt: new Map([['replies', builtAt]]), inbox: new Map(), inboxBuiltAt: new Map() }
 }
 
 /** The team's published files as the test sets them, with how often the replies' file was read. */
