@@ -194,7 +194,10 @@ declare module 'claude-code' {
 
   /** What the plugin asks the engine for; each is an event a test (or another plugin) can answer beneath it. */
   export interface Context {
-    readonly command: { register(spec: CommandSpec): Promise<{ command: string }> }
+    readonly command: {
+      register(spec: CommandSpec): Promise<{ command: string }>
+      run(run: { readonly command: string; readonly args: string }): Promise<{ readonly text?: string }>
+    }
     readonly env: { get(name: string): Promise<string | undefined> }
     readonly fs: { stat(path: string): Promise<FsStat>; exists(path: string): Promise<boolean>; read(path: string): Promise<string>; list(path: string): Promise<FsEntry[]> }
     readonly session: { id(): Promise<string>; version(): Promise<SessionVersion> }

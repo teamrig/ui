@@ -32,6 +32,7 @@ import { cells } from './width'
  * that picks that scope or range, or a Health tile's count that lists its tasks (stats-rows.ts); never split. With
  * `replies` the text is a press on the Replies tab's scope row that picks that scope (replies-rows.ts); never split.
  * With `overview` the text is a press on the Overview tab's window line that picks that window (overview-rows.ts); never split.
+ * With `resumes` the text is a press that continues that conversation in the pane's own tab (resume.ts); never split.
  * `underline` marks the words a search matched
  * (search-view.ts).
  */
@@ -53,6 +54,7 @@ export type Span = {
   stats?: StatsPress
   replies?: RepliesPress
   overview?: OverviewPress
+  resumes?: LogRead
 }
 
 /**

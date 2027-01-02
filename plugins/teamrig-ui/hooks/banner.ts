@@ -8,8 +8,9 @@
 // first (what it is, where it stands, when it is due) and a second press closes it. At the band's right end a button
 // opens the pane, minimized or never opened too, at the task's page, over the list at the task's row (T775). Over the
 // banner, the area's previous conversation (T2249), so after a /clear the band names what came before: in a dim frame
-// of its own, a head row with a dim `previous conversation` label that names the block (T2355) and two buttons, one
-// that opens its page in the pane and one the pane's list of conversations, and under it its title at the frame's
+// of its own, a head row with a dim `previous conversation` label that names the block (T2355) and its buttons: one
+// that opens its page in the pane, one the pane's list of conversations and, on an earlier conversation of the tab's own
+// session, one between them that continues it in the tab (T2280), and under it its title at the frame's
 // whole width; a press on the title opens it to its tasks' whole titles, its times and how it opened (T2302). Pure: the blocks of rows
 // that layout.ts wraps and register.tsx draws, and the row the button's page goes back to.
 import type { BarStatus, LogConversation, Snapshot, TaskDetail, TaskRow, ViewMode } from '../types'
@@ -33,7 +34,7 @@ export const BANNER_FILL_KEY = 'banner-fill'
 /** The key of the previous conversation's title, and of the Box around it at the frame's whole inner width. */
 export const PREVIOUS_KEY = 'previous'
 /**
- * The key of its head row, its label then its two buttons, and the label: on a line of its own over the title, since
+ * The key of its head row, its label then its buttons, and the label: on a line of its own over the title, since
  * inline before it the label would leave a title 13 cells at 80 columns. The frame's top edge would hold it in one row
  * less, but the engine's border text (a Box's borderText style) is not among the Box props a mod may pass.
  */
@@ -53,6 +54,9 @@ export const PREVIOUS_OPEN_KEY = 'previous-open'
 /** The key and label of its button that opens the pane at the list of conversations. */
 export const PREVIOUS_ALL_KEY = 'previous-all'
 export const PREVIOUS_ALL_LABEL = 'all conversations'
+/** The key and label of its button that continues it in this tab, only where resume.ts isResumable offers it. */
+export const PREVIOUS_RESUME_KEY = 'previous-resume'
+export const PREVIOUS_RESUME_LABEL = 'resume'
 
 /**
  * Before the task's title, what it is: the pane list's section names for a task in progress and one up next. Inline and

@@ -139,6 +139,7 @@ groups (the views, the list's own, a page's steps, the status bar's) and how the
 | A click on the banner's `open in pane` | Opens the pane, minimized or never opened too, at the current task's page; back shows the list at its row, a status filter or fold hiding it cleared |
 | A click on the previous conversation's title, over the banner | Opens its tasks' whole titles, when it ran and how it opened under it; again closes them |
 | A click on the previous conversation's `open in pane`, over the banner | Opens the pane at that conversation's page in the Conversations view |
+| A click on the previous conversation's `resume`, over the banner, or on `[Resume]` in the Conversations view | Continues that conversation in this tab through Claude Code's `/resume`; only on an earlier conversation of the tab's own session |
 | A click on `all conversations`, over the banner | Opens the pane at the Conversations list |
 | A click on a step's `type it in`, on top of the band | Types the step's command into the prompt box as a draft; Enter takes the step |
 | `b` | On a page: back to the place before it; on the list, shown only while a page lies ahead; on a conversation's page, back to the list; on a Stats list of tasks, back to the numbers |
@@ -163,8 +164,8 @@ folded heading that would hide it gives way). A survey takes the
 band while it is up, and its `[-]` (or `ctrl+x ctrl+a`) folds it.
 
 Over the banner, a dim round frame holds the area's previous conversation, so after a `/clear` the band says what
-came before: a head row with a dim `previous conversation` label, `open in pane` (its page) and `all conversations`
-(the list), then its title as the Conversations list draws it, cut at one line. A click on its title opens each task it worked with
+came before: a head row with a dim `previous conversation` label, `open in pane` (its page), `resume` (continues it in
+this tab, only on an earlier conversation of the tab's own session) and `all conversations` (the list), then its title as the Conversations list draws it, cut at one line. A click on its title opens each task it worked with
 its whole title, when it ran with its count of lines, and how it opened; a second click closes them. It is the area's newest conversation in the kept hours of the turn log
 other than the one running now, read again only when the session's conversation changes. With none to name, no
 turn log or a session with no area, the band is the banner alone.
@@ -623,6 +624,11 @@ markdown is drawn as styles (bold, code, links, headings, items, quotes, code bl
 marks. A `/clear` is a dim rule. teamrig keeps a text's last 64,000 characters, and a cut one says `cut, its end kept`. The page holds the newest
 256 KiB of text and says when it left older lines out. Conversations, from a page or another view, shows the list; above the
 prompt the list shows, never a page.
+
+`[Resume]`, under a conversation in the list, in the search's results and under its page's title, continues it in this
+tab through Claude Code's own `/resume`. Only an earlier conversation of the session the tab runs as (its
+`TEAMRIG_SESSION`) has it, never the one running now or another session's; above the prompt there is none. When the
+command does not run, a toast says what to type instead.
 
 While the view shows, it lists the session folders on each 3 second poll and reads an hour's file again only when
 its size or time moved; on another view, or minimized, it reads nothing.

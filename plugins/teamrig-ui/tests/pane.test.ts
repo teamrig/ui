@@ -1,7 +1,7 @@
 // The plugin through the engine: env, clock, store, session id and fs answered beneath it.
 import type { AbovePromptProps, Answer, FsEntry, FsStat, On, SessionVersion, UiFocusInput, UiScrollInput } from 'claude-code'
 import { expect, mock, test, type Mounted, type TestEngine } from 'claude-code/testing'
-import { BANNER_FILL_KEY, BANNER_KEY, BANNER_OPEN_KEY, BANNER_OPEN_LABEL, NOTHING_CURRENT, PREVIOUS_ALL_KEY, PREVIOUS_ALL_LABEL, PREVIOUS_FRAME_KEY, PREVIOUS_HEAD_KEY, PREVIOUS_KEY, PREVIOUS_LABEL, PREVIOUS_OPEN_KEY, PREVIOUS_PRESS_KEY } from '../hooks/banner'
+import { BANNER_FILL_KEY, BANNER_KEY, BANNER_OPEN_KEY, BANNER_OPEN_LABEL, NOTHING_CURRENT, PREVIOUS_ALL_KEY, PREVIOUS_ALL_LABEL, PREVIOUS_FRAME_KEY, PREVIOUS_HEAD_KEY, PREVIOUS_KEY, PREVIOUS_LABEL, PREVIOUS_OPEN_KEY, PREVIOUS_PRESS_KEY, PREVIOUS_RESUME_KEY, PREVIOUS_RESUME_LABEL } from '../hooks/banner'
 import { READ_EVERY_MS } from '../hooks/document-source'
 import { LOOK_MS } from '../hooks/index-watch'
 import { POLL_MS } from '../hooks/live'
@@ -9,6 +9,7 @@ import { DOCUMENTS_FOLDER, INDEX_FILE } from '../hooks/published-documents'
 import { FILE_GAP_MS, POLL_MS as REGISTER_POLL } from '../hooks/refresher'
 import type { Files } from '../hooks/source'
 import type { CliRun } from '../hooks/teamrig-cli'
+import { RESUME_COMMAND } from '../hooks/resume'
 import { cells } from '../hooks/width'
 import { machineZoneOf } from '../hooks/zone'
 import { type HireRecord, type RetireRecord } from '../hooks/core/read/index'
@@ -1214,6 +1215,58 @@ test("over the banner the band names the area's previous conversation; its butto
   expect(await band.find({ type: 'Text', text: PREVIOUS_LABEL })).toBeUndefined()
 })
 
+/** Every slash command the plugin runs through the engine, its own /teamrig-ui apart; each is answered as taken. */
+function ranCommands(on: On): { command: string; args: string }[] {
+  const ran: { command: string; args: string }[] = []
+  on('command.run', async ($, e) => {
+    ran.push({ command: e.command, args: e.args })
+    return {}
+  })
+  return ran
+}
+
+test("the band offers resume on an earlier conversation of the tab's own session, and a press runs Claude Code's /resume for it; another area's offers none", async ($, on) => {
+  const { clock, disk } = await startWithLogs(on, true, { TEAMRIG_SESSION: 'api' })
+  disk.write(WEB_CONFIG, [JSON.stringify({ sessions: ['lead', 'api'], turnLog: { keepHours: 2 } })])
+  const ran = ranCommands(on)
+  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
+  const run = (args: string) => $.command.run({ command: 'teamrig-ui', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } })
+  await run('api')
+  const band = await mountBand($)
+  await clock.advance(POLL_MS)
+  const drawn = await band.drawn()
+  expect(buttonKeys(keyedNode(drawn, PREVIOUS_HEAD_KEY))).toEqual([PREVIOUS_OPEN_KEY, PREVIOUS_RESUME_KEY, PREVIOUS_ALL_KEY])
+  expect(keyedProps(drawn, PREVIOUS_RESUME_KEY)).toMatchObject({ label: PREVIOUS_RESUME_LABEL, variant: 'secondary' })
+  expect('hotkey' in (keyedProps(drawn, PREVIOUS_RESUME_KEY) ?? {})).toBe(false)
+
+  ran.length = 0
+  await band.press({ key: PREVIOUS_RESUME_KEY })
+  expect(ran).toEqual([{ command: RESUME_COMMAND, args: 'c-1' }])
+
+  // Lead's area, seen from api's tab: its conversation would continue in the wrong tab.
+  await run('lead')
+  await clock.advance(POLL_MS)
+  expect(buttonKeys(keyedNode(await band.drawn(), PREVIOUS_HEAD_KEY))).toEqual([PREVIOUS_OPEN_KEY, PREVIOUS_ALL_KEY])
+})
+
+test("[Resume] in the Conversations list stands on the tab's own earlier conversation alone, and a press runs /resume for it", async ($, on) => {
+  await startWithLogs(on, true, { TEAMRIG_SESSION: 'api' })
+  const ran = ranCommands(on)
+  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ plugin: 'teamrig-ui', surface: 'terminal', component: 'Pane', requestId: 'teamrig-ui', props: WIDE })
+  await pane.press({ key: 'log' })
+  const drawn = buttonKeys(await pane.drawn())
+  expect(drawn).toContain('log:conv:lead:c-1')
+  const resumes = drawn.filter(key => key.startsWith('resume:'))
+  expect(resumes).toHaveLength(1)
+  const [key = ''] = resumes
+  expect(key.startsWith('resume:api/c-1:')).toBe(true)
+
+  ran.length = 0
+  await pane.press({ key })
+  expect(ran).toEqual([{ command: RESUME_COMMAND, args: 'c-1' }])
+})
+
 test('a survey takes the band: the plugin passes it to the engine, and draws the banner again once the survey is gone', async ($, on) => {
   await start(on)
   const passes = engineBand(on)
@@ -1416,10 +1469,10 @@ async function drawnLines(pane: Mounted<'Pane'>): Promise<string[]> {
 
 /**
  * A session of team web, its pointer file in /work and its config keeping the turn log 2 h, with turn logs for lead,
- * then api, in the hour before NOW; `withConfig` false leaves the config file out.
+ * then api, in the hour before NOW; `withConfig` false leaves the config file out, `env` adds to the tab's environment.
  */
-async function startWithLogs(on: On, withConfig = true) {
-  const started = await start(on, {}, { roots: {}, statuses: {} }, { USERPROFILE: HOME })
+async function startWithLogs(on: On, withConfig = true, env: Readonly<Record<string, string>> = {}) {
+  const started = await start(on, {}, { roots: {}, statuses: {} }, { USERPROFILE: HOME, ...env })
   started.disk.write('/work/.teamrig.json', [JSON.stringify({ team: 'web' })])
   if (withConfig) started.disk.write(WEB_CONFIG, [JSON.stringify({ turnLog: { keepHours: 2 } })])
   else started.disk.remove(WEB_CONFIG)

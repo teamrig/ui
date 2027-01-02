@@ -259,7 +259,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
   await tracked.refresh()
 
   const keys = { leave: { search: 'Esc: out', result: null, pane: 'x: quit' }, away: 'Keys are elsewhere', page: [] }
-  const look = { noteHold: new NoteHold<Snapshot>(), wraps: new WrapCache(), hostOld: () => 'host too old', tieHint: TIE_HINT, keys }
+  const look = { noteHold: new NoteHold<Snapshot>(), wraps: new WrapCache(), hostOld: () => 'host too old', tieHint: TIE_HINT, keys, ownTab: null }
   let memo: KeysMemo = FIRST_MEMO
   let settled: Settled | null = null
   const draw = async (): Promise<{ readonly screen: Screen; readonly head: Head; readonly frame: Frame }> => {
@@ -289,6 +289,7 @@ export async function showPane(files: MemoryFiles, options: ShownOptions = {}): 
     scheduling: null,
     pressing: null,
     acting: null,
+    resuming: null,
   })
   return {
     lines: async () => (await draw()).frame.lines.map(line => line.map(run => run.text).join('').replace(/^ /, '').trimEnd()),

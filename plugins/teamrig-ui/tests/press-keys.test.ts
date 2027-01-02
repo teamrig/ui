@@ -76,6 +76,8 @@ describe('press-keys', () => {
     expect(pieceKey({ kind: 'overview', span: { text: '7 d' }, overview: { kind: 'window', window: 'week' } }, 'overview:window', 'card:0', 3)).toBe(
       'overview:window:week:overview:window:card:0:3',
     )
+    const resumes = { session: 'api', claude: 'c-1' }
+    expect(pieceKey({ kind: 'resume', span: { text: '[Resume]' }, resumes }, 'log-page-open', 'card:0', 0)).toBe('resume:api/c-1:log-page-open:card:0:0')
     expect(diffKey('C1-open', 'f1')).toBe('diff:C1-open:f1')
     expect(pieceKey({ kind: 'act', span: { text: '[Next]' }, acts: { task: 'T5', press: 'next' } }, 'T5-open', 'card:3', 2)).toBe(actKey('next', 'T5'))
   })

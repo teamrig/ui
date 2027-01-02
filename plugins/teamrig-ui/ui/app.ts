@@ -164,6 +164,8 @@ class App {
       canAct: this.#front().ports.acting !== null,
       isHeld: true,
       memo: this.#memo,
+      // A terminal program runs in no Claude Code tab, so no conversation continues in it.
+      ownTab: null,
     })
     this.#memo = screen.memo
     const head = headOf(screen, { inline: false, columns, isHeld: true, keys: look.keys })

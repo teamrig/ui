@@ -49,7 +49,7 @@ export function diffKey(from: string, partKey: string): string {
  * Teams tab key `team:<key>:`, a session to tie the tab to `pin:<id>:`, a press on a meeting `meeting:<id>:<what it does>:`, a session
  * act `<act>:<team>/<id>:` (`meet:`), a Stats tab press `stats:<what it picks>:` (rows.ts statsPressKey), a
  * Replies tab press `replies:<what it picks>:` (rows.ts repliesPressKey), an Overview tab press
- * `overview:<what it picks>:` (rows.ts overviewPressKey), then
+ * `overview:<what it picks>:` (rows.ts overviewPressKey), a conversation to continue `resume:<session>/<claude>:`, then
  * where it is drawn, the line, and the piece's place in it; an owner act on a task its actKey alone, wherever it is drawn.
  */
 export function pieceKey(piece: PressPiece, from: string, partKey: string, i: number): string {
@@ -79,6 +79,8 @@ export function pieceKey(piece: PressPiece, from: string, partKey: string, i: nu
       return `replies:${repliesPressKey(piece.replies)}:${at}`
     case 'overview':
       return `overview:${overviewPressKey(piece.overview)}:${at}`
+    case 'resume':
+      return `resume:${piece.resumes.session}/${piece.resumes.claude}:${at}`
   }
 }
 

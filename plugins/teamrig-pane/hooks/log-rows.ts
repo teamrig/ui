@@ -9,12 +9,14 @@
 // cut it) over its words with their markdown drawn as styles (markdown.ts); a harness notice dim lines led by its
 // time. One block per paragraph, as a file page splits them (file-page.ts), so the window draws only the paragraphs
 // in sight; a clear or compaction of the context is one dim rule. teamrig writes UTC times; each prints on the team's
-// clock, zone-marked (zone.ts). Pure.
+// clock, zone-marked (zone.ts). An earlier conversation of the pane's own tab has a [Resume] press under its row and
+// under its page's title (resume.ts). Pure.
 import type { LogConversation, LogList, LogPage, LogRead, TurnEntry } from '../types'
 import { paragraphs } from './file-page'
 import { LOG_SEARCH_VIEW, logResultKey, type LogHit } from './log-search'
 import { titleSpans, UNTITLED, type Worked } from './log-title'
 import { markdownParagraphs, type MarkParagraph } from './markdown'
+import { isResumable, resumeSpan, type OwnTab } from './resume'
 import { SEPARATOR, single, type Block, type Row, type Span } from './rows'
 import { marksOf, type Mark } from './search'
 import { markedRun, markedSpans, searchViewBlocks, type Noun } from './search-view'
@@ -67,10 +69,19 @@ export function conversationWhen(conversation: LogConversation, clock: Clock): s
 }
 
 /**
- * A conversation's row keyed `key`: `title`, over its session (`sessionMarks` underlined), when its first and last
- * lines of the window came and how many (conversationWhen); a press opens its page.
+ * The [Resume] row under the block keyed `key`, when `read` can continue in the tab `own`: in the block's card, which
+ * draws outside the block's own press, so each takes its own.
  */
-function conversationBlock(conversation: LogConversation, clock: Clock, key: string, title: Span[], sessionMarks: readonly Mark[]): Block {
+function resumeCard(read: LogRead, key: string, own: OwnTab | null): Pick<Block, 'card'> {
+  return isResumable(read, own) ? { card: [{ key: `${key}:resume`, spans: [resumeSpan(read)] }] } : {}
+}
+
+/**
+ * A conversation's row keyed `key`: `title`, over its session (`sessionMarks` underlined), when its first and last
+ * lines of the window came and how many (conversationWhen); a press opens its page. Under it, its [Resume] in the tab
+ * `own` (resumeCard).
+ */
+function conversationBlock(conversation: LogConversation, clock: Clock, key: string, title: Span[], sessionMarks: readonly Mark[], own: OwnTab | null): Block {
   const read: LogRead = { session: conversation.session, claude: conversation.claude }
   return {
     key,
@@ -79,14 +90,15 @@ function conversationBlock(conversation: LogConversation, clock: Clock, key: str
       { key: `${key}:what`, spans: markedSpans(`${conversation.session} · ${conversationWhen(conversation, clock)}`, sessionMarks, { dim: true }) },
     ],
     reads: read,
+    ...resumeCard(read, key, own),
   }
 }
 
 /** The search's body: the hint, the line that says nothing matched, or the count and the conversations it names. */
-function foundBlocks(search: LogSearch, hours: number, clock: Clock): Block[] {
+function foundBlocks(search: LogSearch, hours: number, clock: Clock, own: OwnTab | null): Block[] {
   const results = search.hits.map(hit => {
     const { conversation, title } = hit.row
-    return conversationBlock(conversation, clock, logResultKey(conversation), markedRun(title ?? [UNTITLED], marksOf(hit, 'title')), marksOf(hit, 'session'))
+    return conversationBlock(conversation, clock, logResultKey(conversation), markedRun(title ?? [UNTITLED], marksOf(hit, 'title')), marksOf(hit, 'session'), own)
   })
   const total = search.hits.length
   return searchViewBlocks({ key: LOG_SEARCH_VIEW, query: search.query, hint: LOG_SEARCH_HINT, nothing: logNothingFound(hours), noun: CONVERSATION_NOUN, results, shown: total, total })
@@ -94,9 +106,9 @@ function foundBlocks(search: LogSearch, hours: number, clock: Clock): Block[] {
 
 /**
  * The Log view's list at the clock, each conversation titled by what it worked, or why it has none; while `search`
- * holds the Find field's query, the search's body instead.
+ * holds the Find field's query, the search's body instead. Either offers [Resume] on what can continue in the tab `own`.
  */
-export function logListBlocks(list: LogList, clock: Clock, worked: Worked, search: LogSearch | null = null): Block[] {
+export function logListBlocks(list: LogList, clock: Clock, worked: Worked, search: LogSearch | null = null, own: OwnTab | null = null): Block[] {
   switch (list.kind) {
     case 'reading':
       return [note(`${LIST}:note`, 'Reading the turn logs…')]
@@ -109,11 +121,11 @@ export function logListBlocks(list: LogList, clock: Clock, worked: Worked, searc
     case 'failed':
       return [single(`${LIST}:note`, [{ text: `The turn logs could not be read: ${list.reason.replace(/\.$/, '')}.`, color: 'warning' }])]
     case 'conversations':
-      if (search !== null) return foundBlocks(search, list.hours, clock)
+      if (search !== null) return foundBlocks(search, list.hours, clock, own)
       if (list.conversations.length === 0) return [note(`${LIST}:note`, `No session wrote a prompt or a reply in the last ${list.hours} h.`)]
       return [
         note(`${LIST}:intro`, `Each conversation of the last ${list.hours} h, titled by the task it worked, the newest first.`),
-        ...list.conversations.map(conversation => conversationBlock(conversation, clock, conversationKey(conversation), titleSpans(conversation, worked), [])),
+        ...list.conversations.map(conversation => conversationBlock(conversation, clock, conversationKey(conversation), titleSpans(conversation, worked), [], own)),
       ]
   }
 }
@@ -202,9 +214,9 @@ export function logPageTitle(page: LogPage, list: LogList, worked: Worked): Span
 
 /**
  * A conversation's page at the clock: its title (logPageTitle), over its session and what it holds (what alone under
- * the session's name), a note for what it leaves out or could not read, then its lines.
+ * the session's name) and its [Resume] in the tab `own`, a note for what it leaves out or could not read, then its lines.
  */
-export function logPageBlocks(page: LogPage, clock: Clock, list: LogList, worked: Worked): Block[] {
+export function logPageBlocks(page: LogPage, clock: Clock, list: LogList, worked: Worked, own: OwnTab | null = null): Block[] {
   const count = page.entries.length
   const what = `last ${page.hours} h · ${lineCount(count)}, the newest last`
   const held = pageConversation(page, list) !== undefined
@@ -214,6 +226,7 @@ export function logPageBlocks(page: LogPage, clock: Clock, list: LogList, worked
       { key: PAGE, spans: logPageTitle(page, list, worked) },
       { key: `${PAGE}:what`, spans: [{ text: held ? `${page.session} · ${what}` : what, dim: true }] },
     ],
+    ...resumeCard({ session: page.session, claude: page.claude }, PAGE, own),
   }
   const cut = page.isCut ? [note(`${PAGE}:cut`, `Older lines left out: the page holds the newest ${LOG_PAGE_CHARS / 1024} KiB of text.`)] : []
   const problem = page.problem === null ? [] : [single(`${PAGE}:problem`, [{ text: `Not all read: ${page.problem.replace(/\.$/, '')}.`, color: 'warning' }])]
